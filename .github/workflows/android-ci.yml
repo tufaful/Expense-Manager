@@ -49,8 +49,38 @@ jobs:
       - name: Ensure Gradle wrapper is executable
         run: chmod +x ./gradlew
 
+      - name: Cache Robolectric SDK 36 artifact
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-sdk36-16-robolectric-13921718-i7
+
+      - name: Pre-fetch Robolectric SDK 36 artifact (mirror + retry)
+        run: |
+          VER="16-robolectric-13921718-i7"
+          REL="org/robolectric/android-all-instrumented/${VER}"
+          DEST="$HOME/.m2/repository/${REL}"
+          mkdir -p "$DEST"
+          for FILE in \
+            "android-all-instrumented-${VER}.jar" \
+            "android-all-instrumented-${VER}.jar.sha512" \
+            "android-all-instrumented-${VER}.pom" \
+            "android-all-instrumented-${VER}.pom.sha512"; do
+            if [ ! -s "${DEST}/${FILE}" ]; then
+              curl -fSL --retry 5 --retry-all-errors --retry-delay 3 \
+                "https://maven-central.storage-download.googleapis.com/maven2/${REL}/${FILE}" \
+                -o "${DEST}/${FILE}" || \
+              curl -fSL --retry 5 --retry-all-errors --retry-delay 3 \
+                "https://repo1.maven.org/maven2/${REL}/${FILE}" \
+                -o "${DEST}/${FILE}"
+            fi
+          done
+
       - name: Run JVM & Robolectric unit tests
-        run: ./gradlew :app:testDebugUnitTest --no-daemon
+        run: |
+          ./gradlew :app:testDebugUnitTest --no-daemon \
+            -Drobolectric.offline=true \
+            -Drobolectric.dependency.dir="$HOME/.m2/repository/org/robolectric/android-all-instrumented/16-robolectric-13921718-i7"
 
       - name: Verify Lite Play Services OCR compilation
         run: ./gradlew :app:compileDebugKotlin -PocrMode=lite --no-daemon
