@@ -1,11 +1,15 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -15,14 +19,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -30,6 +37,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.BuildConfig
+import com.example.R
 import com.example.core.localization.LocalStrings
 import com.example.data.local.CurrencyEntity
 import com.example.data.local.ExpenseDatabase
@@ -595,6 +603,8 @@ fun AboutScreen(
 ) {
   val strings = LocalStrings.current
   val colors = FinanceTheme.colors
+  val context = LocalContext.current
+  val githubUrl = "https://github.com/tufaful/Expense-Manager"
   val ocrItemBn = if (BuildConfig.IS_LITE_OCR) {
     Icons.Rounded.DocumentScanner to ("Play Services OCR রসিদ, ভয়েস এন্ট্রি ও ক্যালকুলেটর" to "প্রথমবার রসিদ স্ক্যানে Google Play Services মডিউল ডাউনলোড হয় (অ্যাপে ইন্টারনেট পারমিশন নেই), সাথে বাংলা ও ইংরেজি ভয়েস ইনপুট এবং ক্যালকুলেটর।")
   } else {
@@ -757,6 +767,62 @@ fun AboutScreen(
           if (idx < techFacts.lastIndex) {
             com.example.ui.components.IosHairlineDivider(insetStart = 14.dp)
           }
+        }
+      }
+
+      com.example.ui.components.IosGroupedSection(
+        header = if (isBn) "সোর্স কোড ও নির্মাতা" else "Source Code & Developer",
+      ) {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 60.dp)
+            .clickable {
+              val intent = Intent(Intent.ACTION_VIEW, Uri.parse(githubUrl))
+              runCatching { context.startActivity(intent) }.onFailure {
+                Toast.makeText(
+                  context,
+                  if (isBn) "ব্রাউজার খোলা যায়নি" else "No browser found to open link",
+                  Toast.LENGTH_SHORT,
+                ).show()
+              }
+            }
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .testTag("about_github_credit_row"),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          Box(
+            modifier = Modifier
+              .size(38.dp)
+              .clip(RoundedCornerShape(10.dp))
+              .background(Color(0xFF24292F)),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              painter = painterResource(id = R.drawable.ic_github),
+              contentDescription = "GitHub",
+              tint = Color.White,
+              modifier = Modifier.size(22.dp),
+            )
+          }
+          Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+              text = "tufaful",
+              style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            )
+            Text(
+              text = "github.com/tufaful/Expense-Manager",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.primary,
+            )
+          }
+          Icon(
+            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+            contentDescription = if (isBn) "গিটহাবে খুলুন" else "Open on GitHub",
+            tint = colors.chevronTint,
+            modifier = Modifier.size(18.dp),
+          )
         }
       }
     }

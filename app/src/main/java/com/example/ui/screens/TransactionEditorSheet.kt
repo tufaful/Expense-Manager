@@ -21,11 +21,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -420,17 +425,38 @@ fun TransactionEditorSheet(
     SimpleDateFormat("yyyy-MM-dd  HH:mm", Locale.US).format(Date(dateMillis))
   }
 
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  val formScrollState = rememberScrollState()
+  // Consume residual upward scroll/fling at the bottom edge so overscrolling
+  // cannot fight ModalBottomSheet's anchored draggable and cause bottom jitter.
+  val editorNestedScrollConnection = remember {
+    object : NestedScrollConnection {
+      override fun onPostScroll(
+        consumed: Offset,
+        available: Offset,
+        source: NestedScrollSource,
+      ): Offset = if (available.y < 0f) Offset(0f, available.y) else Offset.Zero
+
+      override suspend fun onPostFling(
+        consumed: Velocity,
+        available: Velocity,
+      ): Velocity = if (available.y < 0f) Velocity(0f, available.y) else Velocity.Zero
+    }
+  }
+
   ModalBottomSheet(
     onDismissRequest = onDismiss,
-    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    sheetState = sheetState,
     containerColor = MaterialTheme.colorScheme.background,
+    contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
     dragHandle = { com.example.ui.components.IosGrabberHandle() },
   ) {
     Column(
       modifier = Modifier
         .fillMaxWidth()
         .fillMaxHeight(0.95f)
-        .navigationBarsPadding(),
+        .navigationBarsPadding()
+        .imePadding(),
     ) {
       // Classic iOS Sheet Navigation Bar with Account Picker Trigger
       Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
@@ -489,7 +515,8 @@ fun TransactionEditorSheet(
       Column(
         modifier = Modifier
           .weight(1f)
-          .verticalScroll(rememberScrollState())
+          .nestedScroll(editorNestedScrollConnection)
+          .verticalScroll(formScrollState)
           .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
@@ -1035,6 +1062,8 @@ fun TransactionEditorSheet(
         errorText?.let { err ->
           Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
+
+        Spacer(Modifier.height(16.dp))
       }
 
       // Sticky Bottom Action Bar: DELETE | COPY | OK

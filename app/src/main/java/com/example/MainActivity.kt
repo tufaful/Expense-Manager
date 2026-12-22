@@ -28,6 +28,7 @@ import com.example.core.localization.LocalStrings
 import com.example.data.local.TransactionEntity
 import com.example.domain.model.ThemeMode
 import com.example.domain.model.TransactionType
+import com.example.domain.service.MetricDrillDownSpec
 import com.example.domain.util.MoneyMath
 import com.example.platform.ReminderWorker
 import com.example.security.BiometricHelper
@@ -155,6 +156,7 @@ private fun ExpenseManagerRoot(vm: MainViewModel, state: MainUiState) {
   var currentTab by remember { mutableStateOf(TopTab.OVERVIEW) }
   var planTab by remember { mutableIntStateOf(0) }
   var secondaryScreen by remember { mutableStateOf<SecondaryScreen?>(null) }
+  var metricDrillDownSpec by remember { mutableStateOf<MetricDrillDownSpec?>(null) }
   var editorSeed by remember { mutableStateOf<TransactionEditorSeed?>(null) }
   var selectedTx by remember { mutableStateOf<TransactionEntity?>(null) }
   var showVoiceSheet by remember { mutableStateOf(false) }
@@ -220,11 +222,32 @@ private fun ExpenseManagerRoot(vm: MainViewModel, state: MainUiState) {
     return
   }
 
-  BackHandler(enabled = currentTab != TopTab.OVERVIEW) {
+  BackHandler(enabled = metricDrillDownSpec == null && currentTab != TopTab.OVERVIEW) {
     currentTab = TopTab.OVERVIEW
   }
 
-  BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+  val activeDrillDown = metricDrillDownSpec
+  if (activeDrillDown != null) {
+    MetricDrillDownScreen(
+      initialSpec = activeDrillDown,
+      state = state,
+      onBack = { metricDrillDownSpec = null },
+      onOpenTransaction = { selectedTx = it },
+      onQuickAdd = { t, accId, catId, dateMs ->
+        editorSeed = TransactionEditorSeed(
+          initialType = t,
+          accountId = accId ?: state.dashboardAccountId,
+          categoryId = catId,
+          dateMillis = dateMs,
+        )
+      },
+      onOpenReports = { period ->
+        vm.setPeriod(period)
+        metricDrillDownSpec = null
+        currentTab = TopTab.REPORTS
+      },
+    )
+  } else BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
     val isExpanded = maxWidth >= 600.dp
     Row(modifier = Modifier.fillMaxSize()) {
       if (isExpanded) {
@@ -334,6 +357,7 @@ private fun ExpenseManagerRoot(vm: MainViewModel, state: MainUiState) {
               onGoToAccounts = { secondaryScreen = SecondaryScreen.ACCOUNTS },
               onGoToPlan = { idx -> planTab = idx; currentTab = TopTab.PLAN },
               onGoToReports = { currentTab = TopTab.REPORTS },
+              onOpenMetricDrillDown = { metricDrillDownSpec = it },
             )
             TopTab.LEDGER -> LedgerScreen(
               state = state,

@@ -26,6 +26,8 @@ import com.example.core.localization.LocalStrings
 import com.example.data.local.TransactionEntity
 import com.example.domain.model.ReportPeriod
 import com.example.domain.model.TransactionType
+import com.example.domain.service.DashboardMetricType
+import com.example.domain.service.MetricDrillDownSpec
 import com.example.ui.components.IosGroupedSection
 import com.example.ui.components.IosHairlineDivider
 import com.example.ui.components.IosLargeTitleHeader
@@ -52,6 +54,7 @@ fun DashboardScreen(
   onGoToAccounts: () -> Unit,
   onGoToPlan: (Int) -> Unit,
   onGoToReports: () -> Unit,
+  onOpenMetricDrillDown: (MetricDrillDownSpec) -> Unit = {},
 ) {
   val strings = LocalStrings.current
   val colors = FinanceTheme.colors
@@ -205,12 +208,34 @@ fun DashboardScreen(
             value = formatMoney(summary.currentBalanceMinor, displayCurrency, masked = masked, useBnDigits = useBnDigits),
             valueColor = if (summary.currentBalanceMinor < 0) colors.expense else colors.income,
             isBold = true,
+            testTag = "dash_metric_current_balance",
+            onClick = {
+              onOpenMetricDrillDown(
+                MetricDrillDownSpec(
+                  metric = DashboardMetricType.BALANCE,
+                  period = ReportPeriod.ALL,
+                  accountId = state.dashboardAccountId,
+                  includeOpeningBalance = true,
+                ),
+              )
+            },
           )
           IosHairlineDivider(insetStart = 14.dp)
           SummaryMetricRow(
             label = strings.thisMonthBalance,
             value = formatMoney(summary.thisMonthBalanceMinor, displayCurrency, masked = masked, useBnDigits = useBnDigits),
             valueColor = if (summary.thisMonthBalanceMinor < 0) colors.expense else colors.income,
+            testTag = "dash_metric_month_balance",
+            onClick = {
+              onOpenMetricDrillDown(
+                MetricDrillDownSpec(
+                  metric = DashboardMetricType.BALANCE,
+                  period = ReportPeriod.MONTH,
+                  accountId = state.dashboardAccountId,
+                  includeOpeningBalance = false,
+                ),
+              )
+            },
           )
         }
       }
@@ -222,12 +247,32 @@ fun DashboardScreen(
             label = strings.thisWeekIncome,
             value = formatMoney(summary.thisWeekIncomeMinor, displayCurrency, masked = masked, useBnDigits = useBnDigits),
             valueColor = colors.income,
+            testTag = "dash_metric_week_income",
+            onClick = {
+              onOpenMetricDrillDown(
+                MetricDrillDownSpec(
+                  metric = DashboardMetricType.INCOME,
+                  period = ReportPeriod.WEEK,
+                  accountId = state.dashboardAccountId,
+                ),
+              )
+            },
           )
           IosHairlineDivider(insetStart = 14.dp)
           SummaryMetricRow(
             label = strings.thisMonthIncome,
             value = formatMoney(summary.thisMonthIncomeMinor, displayCurrency, masked = masked, useBnDigits = useBnDigits),
             valueColor = colors.income,
+            testTag = "dash_metric_month_income",
+            onClick = {
+              onOpenMetricDrillDown(
+                MetricDrillDownSpec(
+                  metric = DashboardMetricType.INCOME,
+                  period = ReportPeriod.MONTH,
+                  accountId = state.dashboardAccountId,
+                ),
+              )
+            },
           )
           IosHairlineDivider(insetStart = 14.dp)
           SummaryMetricRow(
@@ -235,6 +280,16 @@ fun DashboardScreen(
             value = formatMoney(summary.ytdIncomeMinor, displayCurrency, masked = masked, useBnDigits = useBnDigits),
             valueColor = colors.income,
             isBold = true,
+            testTag = "dash_metric_ytd_income",
+            onClick = {
+              onOpenMetricDrillDown(
+                MetricDrillDownSpec(
+                  metric = DashboardMetricType.INCOME,
+                  period = ReportPeriod.YEAR,
+                  accountId = state.dashboardAccountId,
+                ),
+              )
+            },
           )
         }
       }
@@ -279,18 +334,48 @@ fun DashboardScreen(
             label = strings.todayExpense,
             value = formatMoney(summary.todayExpenseMinor, displayCurrency, masked = masked, useBnDigits = useBnDigits),
             valueColor = colors.expense,
+            testTag = "dash_metric_today_expense",
+            onClick = {
+              onOpenMetricDrillDown(
+                MetricDrillDownSpec(
+                  metric = DashboardMetricType.EXPENSE,
+                  period = ReportPeriod.DAY,
+                  accountId = state.dashboardAccountId,
+                ),
+              )
+            },
           )
           IosHairlineDivider(insetStart = 14.dp)
           SummaryMetricRow(
             label = strings.thisWeekExpense,
             value = formatMoney(summary.thisWeekExpenseMinor, displayCurrency, masked = masked, useBnDigits = useBnDigits),
             valueColor = colors.expense,
+            testTag = "dash_metric_week_expense",
+            onClick = {
+              onOpenMetricDrillDown(
+                MetricDrillDownSpec(
+                  metric = DashboardMetricType.EXPENSE,
+                  period = ReportPeriod.WEEK,
+                  accountId = state.dashboardAccountId,
+                ),
+              )
+            },
           )
           IosHairlineDivider(insetStart = 14.dp)
           SummaryMetricRow(
             label = strings.thisMonthExpense,
             value = formatMoney(summary.thisMonthExpenseMinor, displayCurrency, masked = masked, useBnDigits = useBnDigits),
             valueColor = colors.expense,
+            testTag = "dash_metric_month_expense",
+            onClick = {
+              onOpenMetricDrillDown(
+                MetricDrillDownSpec(
+                  metric = DashboardMetricType.EXPENSE,
+                  period = ReportPeriod.MONTH,
+                  accountId = state.dashboardAccountId,
+                ),
+              )
+            },
           )
           IosHairlineDivider(insetStart = 14.dp)
           SummaryMetricRow(
@@ -298,6 +383,16 @@ fun DashboardScreen(
             value = formatMoney(summary.ytdExpenseMinor, displayCurrency, masked = masked, useBnDigits = useBnDigits),
             valueColor = colors.expense,
             isBold = true,
+            testTag = "dash_metric_ytd_expense",
+            onClick = {
+              onOpenMetricDrillDown(
+                MetricDrillDownSpec(
+                  metric = DashboardMetricType.EXPENSE,
+                  period = ReportPeriod.YEAR,
+                  accountId = state.dashboardAccountId,
+                ),
+              )
+            },
           )
         }
       }
@@ -459,11 +554,16 @@ private fun SummaryMetricRow(
   value: String,
   valueColor: Color,
   isBold: Boolean = false,
+  testTag: String,
+  onClick: () -> Unit,
 ) {
   Row(
     modifier = Modifier
       .fillMaxWidth()
-      .padding(horizontal = 14.dp, vertical = 12.dp),
+      .heightIn(min = 48.dp)
+      .clickable(onClick = onClick)
+      .padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 12.dp)
+      .testTag(testTag),
     horizontalArrangement = Arrangement.SpaceBetween,
     verticalAlignment = Alignment.CenterVertically,
   ) {
@@ -473,14 +573,28 @@ private fun SummaryMetricRow(
         fontWeight = if (isBold) FontWeight.SemiBold else FontWeight.Normal,
       ),
       color = MaterialTheme.colorScheme.onSurfaceVariant,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      modifier = Modifier.weight(1f, fill = false),
     )
-    Text(
-      value,
-      style = MaterialTheme.typography.bodyLarge.copy(
-        fontWeight = if (isBold) FontWeight.Bold else FontWeight.SemiBold,
-        fontFeatureSettings = "tnum",
-      ),
-      color = valueColor,
-    )
+    Spacer(Modifier.width(8.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      Text(
+        value,
+        style = MaterialTheme.typography.bodyLarge.copy(
+          fontWeight = if (isBold) FontWeight.Bold else FontWeight.SemiBold,
+          fontFeatureSettings = "tnum",
+        ),
+        color = valueColor,
+        maxLines = 1,
+      )
+      Spacer(Modifier.width(4.dp))
+      Icon(
+        imageVector = Icons.Rounded.ChevronRight,
+        contentDescription = null,
+        tint = FinanceTheme.colors.chevronTint,
+        modifier = Modifier.size(18.dp),
+      )
+    }
   }
 }
