@@ -1,33 +1,61 @@
 # User Manual (English / বাংলা)
 
+This guide walks you through everything you need to get started and manage your money confidently in **Expense Manager**.
+
 ## English
 
-- **Getting Started:** Choose English or বাংলা, Light or OLED Dark theme, and your base currency, then create your first account (Cash, Bank, bKash/MFS, Card, etc.).
-- **Recording Transactions:** Tap `+` or quick-action tiles to record Income, Expense, Transfer, or Refund. Use the built-in math calculator in the amount field for quick totals, or tap **Splits** to divide one receipt across multiple categories. Transfers and debt principal repayments stay excluded from income/expense KPIs.
-- **Ledger Filters & Progressive Running Balance:**
-  - Search by keyword anytime; tap the **Filter** button to reveal Type, Account, Category, and Minimum Amount filters when needed.
-  - Each transaction displays its chronological running balance underneath: filtering by a specific account shows that account's exact passbook balance after each entry; unfiltered lists show total net worth plus per-account balances.
-- **Reports & One-Tap Drill-Downs:**
-  - Tap **Filters** in Reports to expand the 3-step segmented drawer (**Date → Account → More**).
-  - Tap any Summary card (*Income*, *Expense*, *Avg Daily Spend*, *Net Cash Flow*, *Highest Expense Day*) or any row in **Groups** (Category, Payee, Account, Day, Method, Status, etc.) to jump straight into matching transactions, then tap any row to edit it directly.
-  - Export complete **CSV**, **Excel (`.xlsx`)**, **PDF**, or **Print** reports containing Summary KPIs, Grouped Breakdowns, and all 26 transaction columns with splits.
-- **Undo & Trash:** Deleted entries move to Trash. Tap **Undo** on the snackbar or open the Trash icon in Ledger to restore or permanently erase them.
-- **Receipts & Voice:** Attach receipt photos via Camera or Gallery (Photo Picker) for offline ML Kit OCR (verify Latin amounts before saving; enter Bengali receipts manually if needed). Tap Voice to speak entries such as `"Food 250 lunch yesterday bkash"` or `"বাজার দুই হাজার"`.
-- **Lookups, Security & Backups:** Customize Payment Methods, Payees, and Statuses under **More → Lookups**. Enable PBKDF2 PIN + Biometric Lock and create password-encrypted `.emzip` backups (database + receipts) under **More → Backup & Restore**.
+- **Get Set Up:** Pick English or বাংলা, choose Classic iOS Light or Pure OLED Dark theme, and select your base currency. Then create your first account (Cash, Bank, bKash/MFS, Card, Savings, or Custom).
+- **Record Transactions Quickly:** Tap `+` or any quick-action tile to add Income, Expense, Transfer, or Refund entries. You can type math expressions right inside the amount box (like `250+120`) to calculate totals on the spot, or turn on **Splits** to divide one receipt across multiple categories. Transfers and debt principal payments stay excluded from your income/expense totals, while transfer fees count accurately as expenses.
+- **Filter Ledger & Check Your Running Balance:**
+  - Use the search bar anytime to find a transaction. When you need extra options, tap the **Filter** button to reveal Type, Account, Category, and Minimum Amount filters.
+  - Under each transaction, you will see its true chronological running balance (no matter how you sort the list):
+    - *When filtering by one account*: You see that account's exact passbook balance after each entry.
+    - *When filtering by category, type, search, or amount*: You see the cumulative running total across your matching entries plus your account balance context.
+    - *When viewing all accounts*: You see your total portfolio net worth in your base currency along with per-account balance notes.
+- **Explore Reports & Jump Right Into Editing:**
+  - Tap **Filters** in Reports to open the 3-step drawer (**Date → Account → More**).
+  - Tap any Summary card (*Income*, *Expense*, *Avg Daily Spend*, *Net Cash Flow*, *Highest Expense Day*) or any row in **Groups** (Category, Subcategory, Account, Day, Week, Month, Payee, Payment Method, Status) to automatically view matching transactions.
+  - Tap any transaction row in that list to open its editor directly.
+  - Export complete **CSV**, **Excel (`.xlsx`)**, or **PDF** reports—or print straight from your phone—with Summary KPIs, Grouped Breakdowns, and all 26 transaction columns including splits.
+- **Undo Mistakes & Recover From Trash:** Deleted transactions move to Trash instead of disappearing right away. Tap **Undo** on the message bar or open the Trash icon in Ledger to restore items (with their original balance signs intact) or delete them permanently.
+- **Scan Receipts & Speak Entries:**
+  - Tap the camera or gallery button (Android's zero-permission Photo Picker) to attach a receipt and scan text automatically.
+    - *Full Offline build*: Scans instantly on your device with no internet needed.
+    - *Lite Play Services build*: On your very first scan, Google Play Services downloads the OCR module automatically; if you are offline, your receipt photo stays safely attached with a **Retry** button so you can scan later.
+  - Always double-check scanned amounts before saving (especially on handwritten or Bengali receipts).
+  - Tap **Voice** to dictate entries naturally, such as `"Food 250 lunch yesterday bkash"` or `"বাজার দুই হাজার"`.
+- **Customize Lists, Lock Your App & Back Up Your Data:**
+  - Manage your Payment Methods, Payees/Payers, and Statuses under **More → Lookups**.
+  - Protect your records with a PIN and fingerprint/face unlock under **More → Security**.
+  - Create password-protected **AES-256-GCM** backups (`.emzip`, including your receipt photos) under **More → Backup & Restore** whenever you switch phones or want an extra safety copy.
 
 ---
 
 ## বাংলা
 
-- **শুরু করা:** ইংরেজি বা বাংলা ভাষা, লাইট বা OLED ডার্ক থিম এবং মূল মুদ্রা নির্বাচন করুন, এরপর আপনার প্রথম অ্যাকাউন্ট (ক্যাশ, ব্যাংক, বিকাশ/MFS, কার্ড ইত্যাদি) তৈরি করুন।
-- **লেনদেন সংরক্ষণ:** আয়, ব্যয়, স্থানান্তর বা রিফান্ড যোগ করতে `+` বোতামে ট্যাপ করুন। অ্যামাউন্ট বক্সেই বিল্ট-ইন ক্যালকুলেটর দিয়ে যোগ-বিয়োগ করতে পারবেন, আর একটি রসিদ একাধিক খাতে ভাগ করতে **Splits** ব্যবহার করুন। অ্যাকাউন্ট স্থানান্তর ও ঋণের মূলধন আয়/ব্যয়ের হিসাবে যুক্ত হয় না।
-- **লেজার ফিল্টার ও পর্যায়ক্রমিক স্থিতি (Running Balance):**
-  - যেকোনো সময় সার্চ করুন; প্রয়োজনে **ফিল্টার** বোতামে ট্যাপ করে ধরন, অ্যাকাউন্ট, ক্যাটাগরি ও ন্যূনতম টাকার ফিল্টার দেখুন।
-  - প্রতিটি লেনদেনের সাথে তার কালানুক্রমিক পরবর্তী স্থিতি (Running Balance) দেখানো হয়: নির্দিষ্ট অ্যাকাউন্ট ফিল্টার করলে সেই অ্যাকাউন্টের পাসবই স্থিতি দেখাবে, আর সব অ্যাকাউন্ট একসাথে থাকলে মোট নিট স্থিতি ও অ্যাকাউন্ট-ভিত্তিক স্থিতি দেখাবে।
-- **রিপোর্ট ও সরাসরি লেনদেন খোলা:**
+এই গাইডে **Expense Manager** অ্যাপে সহজে শুরু করা এবং প্রতিদিন নির্ভুলভাবে হিসাব রাখার সব ধাপ তুলে ধরা হয়েছে।
+
+- **শুরু করুন:** প্রথমে আপনার পছন্দের ভাষা (ইংরেজি বা বাংলা), থিম (Classic iOS লাইট বা Pure OLED ডার্ক) এবং মূল মুদ্রা বেছে নিন। এরপর আপনার প্রথম অ্যাকাউন্ট (ক্যাশ, ব্যাংক, বিকাশ/MFS, কার্ড, সঞ্চয় বা কাস্টম) তৈরি করুন।
+- **দ্রুত লেনদেন লিখুন:** আয়, ব্যয়, স্থানান্তর বা রিফান্ড যোগ করতে `+` বোতাম বা কুইক-অ্যাকশন কার্ডে ট্যাপ করুন। অ্যামাউন্ট বক্সেই সরাসরি যোগ-বিয়োগ-গুণ-ভাগ (`250+120`) করতে পারবেন, আর একটি রসিদ একাধিক খাতে ভাগ করতে **Splits** ব্যবহার করুন। অ্যাকাউন্ট স্থানান্তরের মূল টাকা ও ঋণের আসল আয়/ব্যয়ে যুক্ত হয় না, তবে ট্রান্সফার ফি সঠিকভাবে খরচ হিসেবে হিসাব হয়।
+- **লেজার ফিল্টার ও পর্যায়ক্রমিক স্থিতি (Running Balance):**
+  - যেকোনো সময় সার্চ করে লেনদেন খুঁজে নিন। আরও ফিল্টার দরকার হলে **ফিল্টার** বোতামে ট্যাপ করে ধরন, অ্যাকাউন্ট, ক্যাটাগরি ও ন্যূনতম টাকার ফিল্টার খুলুন।
+  - আপনি যেভাবেই তালিকা সাজান না কেন, প্রতিটি লেনদেনের নিচে তার আসল কালানুক্রমিক পরবর্তী স্থিতি দেখানো হয়:
+    - *একটি অ্যাকাউন্ট ফিল্টার করলে*: সেই অ্যাকাউন্টের পাসবই স্থিতি।
+    - *ক্যাটাগরি, ধরন, সার্চ বা অ্যামাউন্ট ফিল্টার করলে*: মিলে যাওয়া লেনদেনগুলোর ক্রমবর্ধমান মোট হিসাব ও অ্যাকাউন্ট স্থিতি।
+    - *সব অ্যাকাউন্ট একসাথে দেখলে*: মূল মুদ্রায় আপনার মোট নিট স্থিতি এবং অ্যাকাউন্ট-ভিত্তিক ব্যালেন্স।
+- **রিপোর্ট দেখুন ও সরাসরি এডিট করুন:**
   - রিপোর্টে **ফিল্টার** বাটনে ট্যাপ করে ৩-ধাপের ফিল্টার (**তারিখ → হিসাব → অন্যান্য**) খুলুন।
-  - সামারির যেকোনো কার্ড (মোট আয়, নিট ব্যয়, দৈনিক গড় ব্যয়, নিট প্রবাহ, সর্বোচ্চ খরচের দিন) বা **গ্রুপ বিশ্লেষণ**-এর যেকোনো সারিতে ক্লিক করলেই সংশ্লিষ্ট লেনদেনগুলো অটো-ফিল্টার হয়ে খুলবে, এবং লেনদেনে ক্লিক করলে সরাসরি এডিটর ওপেন হবে।
-  - সামারি, গ্রুপ বিশ্লেষণ ও সম্পূর্ণ ২৬ কলামের ট্রানজেকশনসহ **CSV**, **Excel (`.xlsx`)**, **PDF** এক্সপোর্ট বা প্রিন্ট করুন।
-- **ট্র্যাশ ও পূর্বাবস্থায় ফেরানো:** মুছে ফেলা লেনদেন ট্র্যাশে থাকে। স্ন্যাকবার থেকে **পূর্বাবস্থায় ফেরান** বা লেজারের ট্র্যাশ আইকন থেকে পুনরুদ্ধার করুন অথবা স্থায়ীভাবে মুছুন।
-- **রসিদ ও ভয়েস:** ক্যামেরা বা গ্যালারি থেকে রসিদ যুক্ত করলে অফলাইন ML Kit OCR ইংরেজি/সংখ্যার তথ্য শনাক্ত করে (সংরক্ষণের আগে যাচাই করুন)। ভয়েসে বলুন যেমন `"বাজার দুই হাজার"` বা `"বেতন ৩৫০০০"`।
-- **লুকআপ, নিরাপত্তা ও ব্যাকআপ:** **আরও → লুকআপ** থেকে পেমেন্ট মেথড, প্রাপক/প্রদানকারী ও স্ট্যাটাস সাজান। **আরও → ব্যাকআপ ও রিস্টোর** থেকে পাসওয়ার্ড দিয়ে AES-256-GCM এনক্রিপ্টেড `.emzip` ব্যাকআপ তৈরি ও পুনরুদ্ধার করুন।
+  - সামারির যেকোনো কার্ড (*আয়*, *নিট খরচ*, *দৈনিক গড় খরচ*, *নিট প্রবাহ*, *সর্বোচ্চ খরচের দিন*) বা **গ্রুপ বিশ্লেষণ**-এর যেকোনো সারিতে ট্যাপ করলেই সংশ্লিষ্ট লেনদেনগুলো অটো-ফিল্টার হয়ে খুলে যাবে।
+  - তালিকা থেকে যেকোনো লেনদেনে ট্যাপ করলে সরাসরি এডিটর ওপেন হবে।
+  - সামারি, গ্রুপ বিশ্লেষণ ও সম্পূর্ণ ২৬ কলামের লেনদেনসহ **CSV**, **Excel (`.xlsx`)** ও **PDF** এক্সপোর্ট করুন অথবা সরাসরি প্রিন্ট করুন।
+- **ভুল হলে ফিরিয়ে আনুন (Undo ও ট্র্যাশ):** মুছে ফেলা লেনদেন সাথে সাথে হারিয়ে না গিয়ে ট্র্যাশে জমা থাকে। স্ন্যাকবার থেকে **পূর্বাবস্থায় ফেরান** অথবা লেজারের ট্র্যাশ আইকন থেকে সেটি আগের সঠিক ব্যালেন্স চিহ্নসহ রিস্টোর করুন কিংবা স্থায়ীভাবে মুছে ফেলুন।
+- **রসিদ স্ক্যান ও ভয়েস এন্ট্রি:**
+  - ক্যামেরা বা গ্যালারি (Android Photo Picker — আলাদা কোনো স্টোরেজ পারমিশন লাগে না) থেকে রসিদ যুক্ত করুন।
+    - *Full Offline সংস্করণ*: ইন্টারনেট ছাড়াই তাৎক্ষণিকভাবে ফোনেই রসিদ স্ক্যান করে।
+    - *Lite Play Services সংস্করণ*: প্রথমবার স্ক্যানের সময় Google Play Services স্বয়ংক্রিয়ভাবে OCR মডেল ডাউনলোড করে নেয়; ইন্টারনেট না থাকলে আপনার রসিদের ছবিটি নিরাপদে সংরক্ষিত থাকে এবং পরে **পুনরায় চেষ্টা** বোতামে চাপ দিয়ে স্ক্যান করতে পারবেন।
+  - সংরক্ষণের আগে স্ক্যান করা টাকার অঙ্ক অবশ্যই যাচাই করে নিন (বিশেষ করে হাতে লেখা বা বাংলা রসিদের ক্ষেত্রে)।
+  - ভয়েস বাটনে ট্যাপ করে সহজেই বলুন, যেমন: `"বাজার দুই হাজার"` বা `"বেতন ৩৫০০০"`।
+- **কাস্টম তালিকা, নিরাপত্তা ও ব্যাকআপ:**
+  - **আরও → লুকআপ** থেকে আপনার পেমেন্ট মাধ্যম, প্রাপক/প্রদানকারী ও স্ট্যাটাস সাজিয়ে নিন।
+  - **আরও → নিরাপত্তা** থেকে পিন লক ও ফিঙ্গারপ্রিন্ট/ফেস আনলক চালু করুন।
+  - ফোন বদলানোর আগে বা অতিরিক্ত নিরাপত্তার জন্য **আরও → ব্যাকআপ ও রিস্টোর** থেকে পাসওয়ার্ড দিয়ে **AES-256-GCM** এনক্রিপ্টেড `.emzip` ব্যাকআপ (রসিদের ছবিসহ) তৈরি ও পুনরুদ্ধার করুন।

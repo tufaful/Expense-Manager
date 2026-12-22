@@ -8,6 +8,11 @@ plugins {
   alias(libs.plugins.google.services)
 }
 
+val ocrMode = (findProperty("ocrMode") as? String)?.trim()?.lowercase() ?: "offline"
+val isLiteOcr = ocrMode == "lite"
+val releaseShrink = (findProperty("releaseShrink") as? String)?.toBooleanStrictOrNull() ?: false
+val splitAbi = (findProperty("splitAbi") as? String)?.toBooleanStrictOrNull() ?: false
+
 android {
   namespace = "com.example"
   compileSdk { version = release(37) { minorApiLevel = 0 } }
@@ -19,7 +24,27 @@ android {
     versionCode = 1
     versionName = "1.0.0"
 
+    buildConfigField("boolean", "IS_LITE_OCR", isLiteOcr.toString())
+    buildConfigField("String", "OCR_MODE", "\"$ocrMode\"")
+
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+  }
+
+  sourceSets {
+    getByName("main") {
+      kotlin.directories.add(if (isLiteOcr) "src/ocrLite/java" else "src/ocrOffline/java")
+    }
+  }
+
+  if (splitAbi) {
+    splits {
+      abi {
+        isEnable = true
+        reset()
+        include("arm64-v8a", "armeabi-v7a")
+        isUniversalApk = true
+      }
+    }
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -42,8 +67,9 @@ android {
 
   buildTypes {
     release {
-      isCrunchPngs = false
-      isMinifyEnabled = false
+      isCrunchPngs = releaseShrink
+      isMinifyEnabled = releaseShrink
+      isShrinkResources = releaseShrink
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
@@ -108,7 +134,11 @@ dependencies {
   implementation(libs.androidx.room.runtime)
   implementation(libs.androidx.work.runtime.ktx)
   implementation(libs.coil.compose)
-  implementation(libs.mlkit.text.recognition)
+  if (isLiteOcr) {
+    implementation(libs.play.services.mlkit.text.recognition)
+  } else {
+    implementation(libs.mlkit.text.recognition)
+  }
   // implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)
   // Uncomment to use Firestore:

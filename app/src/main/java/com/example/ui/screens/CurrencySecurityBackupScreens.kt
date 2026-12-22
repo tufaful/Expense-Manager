@@ -29,6 +29,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.example.BuildConfig
 import com.example.core.localization.LocalStrings
 import com.example.data.local.CurrencyEntity
 import com.example.data.local.ExpenseDatabase
@@ -594,13 +595,23 @@ fun AboutScreen(
 ) {
   val strings = LocalStrings.current
   val colors = FinanceTheme.colors
+  val ocrItemBn = if (BuildConfig.IS_LITE_OCR) {
+    Icons.Rounded.DocumentScanner to ("Play Services OCR রসিদ, ভয়েস এন্ট্রি ও ক্যালকুলেটর" to "প্রথমবার রসিদ স্ক্যানে Google Play Services মডিউল ডাউনলোড হয় (অ্যাপে ইন্টারনেট পারমিশন নেই), সাথে বাংলা ও ইংরেজি ভয়েস ইনপুট এবং ক্যালকুলেটর।")
+  } else {
+    Icons.Rounded.DocumentScanner to ("অফলাইন OCR রসিদ, ভয়েস এন্ট্রি ও ক্যালকুলেটর" to "ডিভাইস-ভিত্তিক বান্ডিলড ML Kit রসিদ স্ক্যান, বাংলা ও ইংরেজি ভয়েস ইনপুট এবং বিল্ট-ইন ক্যালকুলেটর।")
+  }
+  val ocrItemEn = if (BuildConfig.IS_LITE_OCR) {
+    Icons.Rounded.DocumentScanner to ("On-Demand OCR, Voice Entry & Calculator" to "Play Services downloads the OCR module on first scan (no app INTERNET permission), with bilingual voice parsing and inline keypad.")
+  } else {
+    Icons.Rounded.DocumentScanner to ("Offline OCR, Voice Entry & Calculator" to "Bundled on-device ML Kit receipt scanning, bilingual English & Bengali voice parsing, and inline arithmetic keypad.")
+  }
   val capabilities = if (isBn) {
     listOf(
       Icons.Rounded.AccountBalanceWallet to ("নিখুঁত ডাবল-এন্ট্রি লেজার ও পর্যায়ক্রমিক স্থিতি" to "ইন্টিজার মাইনর-ইউনিট হিসাব, প্রতিটি লেনদেনের সাথে ফিল্টার-সচেতন চলমান স্থিতি, রিফান্ড ও রিভার্সাল ট্র্যাকিং।"),
       Icons.Rounded.PieChart to ("স্মার্ট রিপোর্ট, ড্রিল-ডাউন ও সম্পূর্ণ এক্সপোর্ট" to "৩-ধাপের ফিল্টার, ক্লিকেবল সামারি ও গ্রুপ বিশ্লেষণ এবং ২৬ কলামের CSV, Excel (.xlsx) ও PDF/প্রিন্ট রিপোর্ট।"),
       Icons.Rounded.AccountTree to ("২-স্তরের ক্যাটাগরি, স্প্লিট ও লুকআপ ম্যানেজার" to "একই লেনদেনে একাধিক খাতে স্প্লিট, প্রাপক/দাতা, পেমেন্ট মাধ্যম, স্ট্যাটাস ও বহু-মুদ্রা বিনিময় হার।"),
       Icons.Rounded.EventNote to ("বাজেট, সঞ্চয়, ঋণ, পৌনঃপুনিক ও ক্যালেন্ডার" to "রোলওভার বাজেট, লক্ষ্যভিত্তিক সঞ্চয়, কিস্তি ও ঋণের সুদ-আসল হিসাব এবং অফলাইন রিমাইন্ডার।"),
-      Icons.Rounded.DocumentScanner to ("অফলাইন OCR রসিদ, ভয়েস এন্ট্রি ও ক্যালকুলেটর" to "ডিভাইস-ভিত্তিক ML Kit রসিদ স্ক্যান, বাংলা ও ইংরেজি ভয়েস ইনপুট এবং বিল্ট-ইন ক্যালকুলেটর।"),
+      ocrItemBn,
       Icons.Rounded.VerifiedUser to ("এনক্রিপ্টেড ব্যাকআপ ও সর্বোচ্চ গোপনীয়তা" to "পিন লক (লকআউটসহ), বায়োমেট্রিক আনলক, স্ক্রিন প্রটেকশন এবং AES-256-GCM পাসওয়ার্ড ব্যাকআপ (.emzip)।"),
     )
   } else {
@@ -609,7 +620,7 @@ fun AboutScreen(
       Icons.Rounded.PieChart to ("Interactive Reports & Full-Field Exports" to "3-step filter tabs, clickable Summary & Group drill-downs into transactions, and complete 26-column CSV, Excel (.xlsx) & PDF/Print exports."),
       Icons.Rounded.AccountTree to ("2-Level Categories, Splits & Lookup Manager" to "Split transactions across categories, custom payees/payers, payment methods, statuses, and multi-currency FX history."),
       Icons.Rounded.EventNote to ("Budgets, Goals, Debts, Recurring & Calendar" to "Multi-category rollover budgets, savings goals, installment debt tracking, recurring rules, and offline reminders."),
-      Icons.Rounded.DocumentScanner to ("On-Device OCR, Voice Entry & Calculator" to "Private ML Kit receipt scanning, bilingual English & Bengali voice parsing, and inline arithmetic keypad."),
+      ocrItemEn,
       Icons.Rounded.VerifiedUser to ("Zero-Cloud Privacy & Encrypted Backups" to "Zero INTERNET permission, PBKDF2 PIN with brute-force lockout, Biometric unlock, FLAG_SECURE, and AES-256-GCM backups (.emzip)."),
     )
   }

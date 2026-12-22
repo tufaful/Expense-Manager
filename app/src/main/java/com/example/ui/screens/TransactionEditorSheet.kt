@@ -33,11 +33,12 @@ import coil.compose.AsyncImage
 import com.example.core.localization.LocalStrings
 import com.example.data.local.TransactionEntity
 import com.example.data.local.TransactionSplitEntity
+import com.example.data.ocr.ReceiptOcrEngine
 import com.example.domain.model.TransactionType
+import com.example.domain.service.OcrScanPhase
 import com.example.domain.util.CategorySelectionHelper
 import com.example.domain.util.MoneyMath
 import com.example.domain.util.ParsedReceiptData
-import com.example.domain.util.ReceiptOcrParser
 import com.example.ui.components.CalculatorDialog
 import com.example.ui.components.MultiSelectPickerSheet
 import com.example.ui.components.PickerField
@@ -45,9 +46,6 @@ import com.example.ui.components.PickerOption
 import com.example.ui.components.SingleSelectPickerSheet
 import com.example.ui.state.MainUiState
 import com.example.ui.theme.FinanceTheme
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -209,7 +207,8 @@ fun TransactionEditorSheet(
   var merchantName by remember { mutableStateOf("") }
   var receiptPath by remember { mutableStateOf<String?>(null) }
   var pendingCameraFile by remember { mutableStateOf<File?>(null) }
-  var ocrScanning by remember { mutableStateOf(false) }
+  var ocrPhase by remember { mutableStateOf<OcrScanPhase?>(null) }
+  var ocrErrorText by remember { mutableStateOf<String?>(null) }
   var parsedReceipt by remember { mutableStateOf<ParsedReceiptData?>(null) }
   var errorText by remember { mutableStateOf<String?>(null) }
 
@@ -283,29 +282,29 @@ fun TransactionEditorSheet(
   val allTagNames = remember(state.tags) { state.tags.map { it.name } }
 
   fun runOcrOnFile(path: String) {
-    ocrScanning = true
-    runCatching {
-      val image = InputImage.fromFilePath(context, Uri.fromFile(File(path)))
-      val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-      recognizer.process(image)
-        .addOnSuccessListener { visionText ->
-          val parsed = ReceiptOcrParser.parse(visionText.text)
-          parsedReceipt = parsed
-          if (parsed.merchantName.isNotBlank()) {
-            merchantName = parsed.merchantName
-            if (counterparty.isBlank()) counterparty = parsed.merchantName
-            if (description.isBlank()) description = parsed.merchantName
-          }
-          if (parsed.totalAmountInput.isNotBlank() && amountText.isBlank()) amountText = parsed.totalAmountInput
-          if (parsed.taxInput.isNotBlank() && taxText.isBlank()) taxText = parsed.taxInput
-          ocrScanning = false
-          recognizer.close()
+    ocrErrorText = null
+    ocrPhase = OcrScanPhase.SCANNING
+    ReceiptOcrEngine.scanFile(
+      context = context,
+      filePath = path,
+      onPhase = { phase -> ocrPhase = phase },
+      onSuccess = { parsed ->
+        parsedReceipt = parsed
+        if (parsed.merchantName.isNotBlank()) {
+          merchantName = parsed.merchantName
+          if (counterparty.isBlank()) counterparty = parsed.merchantName
+          if (description.isBlank()) description = parsed.merchantName
         }
-        .addOnFailureListener {
-          ocrScanning = false
-          recognizer.close()
-        }
-    }.onFailure { ocrScanning = false }
+        if (parsed.totalAmountInput.isNotBlank() && amountText.isBlank()) amountText = parsed.totalAmountInput
+        if (parsed.taxInput.isNotBlank() && taxText.isBlank()) taxText = parsed.taxInput
+        ocrPhase = null
+        ocrErrorText = null
+      },
+      onError = { msgEn, msgBn ->
+        ocrPhase = null
+        ocrErrorText = if (isBn) msgBn else msgEn
+      },
+    )
   }
 
   val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
@@ -838,8 +837,8 @@ fun TransactionEditorSheet(
           }
         }
 
-        // Receipt preview / gallery picker
-        if (receiptPath != null || ocrScanning || seed.openReceiptMode) {
+        // Receipt preview / gallery picker / OCR status & retry
+        if (receiptPath != null || ocrPhase != null || ocrErrorText != null || seed.openReceiptMode) {
           Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
               onClick = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
@@ -848,9 +847,19 @@ fun TransactionEditorSheet(
               Spacer(Modifier.width(4.dp))
               Text(if (isBn) "গ্যালারি" else "Gallery")
             }
-            if (ocrScanning) {
-              CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-              Text(if (isBn) "OCR চলছে..." else "Scanning...", style = MaterialTheme.typography.labelSmall)
+            AnimatedVisibility(visible = ocrPhase != null) {
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                Text(
+                  text = when (ocrPhase) {
+                    OcrScanPhase.DOWNLOADING_MODULE -> if (isBn) "OCR মডেল ডাউনলোড হচ্ছে..." else "Downloading OCR module..."
+                    OcrScanPhase.SCANNING -> if (isBn) "OCR চলছে..." else "Scanning..."
+                    null -> ""
+                  },
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
             }
             receiptPath?.let { path ->
               AsyncImage(
@@ -859,6 +868,38 @@ fun TransactionEditorSheet(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)),
               )
+            }
+          }
+          AnimatedVisibility(visible = ocrErrorText != null) {
+            Surface(
+              color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f),
+              shape = RoundedCornerShape(10.dp),
+              modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+              ) {
+                Text(
+                  text = ocrErrorText.orEmpty(),
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onErrorContainer,
+                  modifier = Modifier.weight(1f).padding(end = 8.dp),
+                )
+                receiptPath?.let { path ->
+                  TextButton(
+                    onClick = { runOcrOnFile(path) },
+                    modifier = Modifier.minimumInteractiveComponentSize().testTag("tx_ocr_retry_button"),
+                  ) {
+                    Text(
+                      text = if (isBn) "পুনরায় চেষ্টা" else "Retry",
+                      style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                      color = MaterialTheme.colorScheme.error,
+                    )
+                  }
+                }
+              }
             }
           }
           parsedReceipt?.let { pr ->

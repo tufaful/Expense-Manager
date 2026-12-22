@@ -1,34 +1,41 @@
 # Contributing to Expense Manager
 
-Thank you for helping improve **Expense Manager**! Because this is an accounting and privacy-critical application, contributions must preserve strict correctness, offline guarantees, and test coverage.
+Thank you for wanting to help improve **Expense Manager**! Because people rely on this app for their real money and private records, every change you contribute should protect accounting accuracy, offline privacy, and test reliability.
 
 ---
 
-## Core Engineering Principles
+## Principles to Keep in Mind
 
-1. **Zero Network / Zero Telemetry**
-   - Never add `INTERNET` or `ACCESS_NETWORK_STATE` permissions, external analytics SDKs, or cloud dependencies.
-2. **Exact Monetary Accounting**
-   - Never represent currency amounts using `Float` or `Double` for storage or arithmetic.
-   - Always store amounts as signed `Long` minor units and use `MoneyMath` (`BigDecimal` with `RoundingMode.HALF_EVEN`) for exchange rate conversions.
-   - Any transaction write, edit, refund, reversal, delete, or restore must atomically update `ledger_entries` inside `db.withTransaction { ... }`.
-3. **Database & Backup Compatibility**
-   - Schema modifications in `ExpenseDatabase` must increment `SCHEMA_VERSION` and provide a deterministic `Migration` preserving existing data.
-   - Maintain backward compatibility for `.emzip` / `.embackup` restore parsing in `BackupExportManager`.
-4. **UI, Accessibility & Localization**
-   - Adhere to the Classic iOS Light & Pure OLED Dark semantic tokens in `FinanceTheme.colors` (avoid hardcoded hex colors in composables).
-   - Add user-facing strings to both `EnStrings` and `BnStrings` inside `AppStrings.kt`.
-   - Maintain minimum `48.dp` touch targets, `contentDescription` on interactive icons/images, and `testTag` modifiers on primary controls.
+1. **Keep It 100% Offline**
+   - Do not add `INTERNET` or `ACCESS_NETWORK_STATE` permissions, analytics SDKs, ads, or cloud services.
+   - Keep both the **Full Offline** (`-PocrMode=offline`) and **Lite Play Services** (`-PocrMode=lite`) OCR implementations working cleanly.
+2. **Protect Exact Accounting**
+   - Never use `Float` or `Double` for storing or calculating money.
+   - Store amounts as signed `Long` minor units and use `MoneyMath` (`BigDecimal` with `RoundingMode.HALF_EVEN`) for currency conversion.
+   - Whenever you write, edit, refund, reverse, delete, or restore a transaction, update `ledger_entries` atomically inside `db.withTransaction { ... }`.
+3. **Preserve User Data Across Upgrades**
+   - If you change `ExpenseDatabase`, increment `SCHEMA_VERSION` and add a safe, deterministic `Migration` so existing users never lose records.
+   - Keep `.emzip` and `.embackup` restore compatibility intact in `BackupExportManager`.
+4. **Build Accessible, Bilingual UI**
+   - Follow the Classic iOS Light and Pure OLED Dark semantic tokens in `FinanceTheme.colors` (avoid hardcoded hex colors in composables).
+   - Add every user-facing string to both `EnStrings` and `BnStrings` in `AppStrings.kt`.
+   - Give interactive controls at least `48.dp` touch targets, meaningful `contentDescription` labels, and `testTag` modifiers on primary actions.
 
 ---
 
-## Local Verification Workflow
+## Checking Your Changes Before You Open a PR
 
-Before opening a pull request, ensure the Android app builds cleanly and all JVM/Robolectric tests pass:
+Run these commands with **JDK 21** before submitting your pull request:
 
 ```bash
+# Build the default Offline Debug APK
 ./gradlew assembleDebug
+
+# Check that the Lite Play Services OCR mode still compiles
+./gradlew :app:compileDebugKotlin -PocrMode=lite
+
+# Run all accounting, export, security & Robolectric tests
 ./gradlew :app:testDebugUnitTest
 ```
 
-Add or update corresponding test cases in `app/src/test/java/com/example/` whenever changing domain math, report filters, export schemas, security crypto, or Room migrations.
+Whenever you touch financial math, report filters, exports, encryption, or database migrations, please add or update tests in `app/src/test/java/com/example/` so future users stay protected.

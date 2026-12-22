@@ -1,44 +1,46 @@
-# PRD, SRS & Application Flow
+# Feature Guide & Product Specification (PRD & SRS)
 
-## Platform & Design Identity
-- **Platform:** Native Android application built with Kotlin, Jetpack Compose, Material Design 3, and Room SQLite (`minSdk = 24`, `targetSdk = 37`, `compileSdk = 37`).
-- **Visual System:** Classic iOS Light (`#007AFF` accent, grouped insets `#F2F2F7` / `#FFFFFF`) and Pure OLED Dark (`#0A84FF` accent, `#000000` / `#1C1C1E`), adaptive bottom `NavigationBar` on phones and `NavigationRail` on tablets/foldables.
-- **Privacy Posture:** 100% offline with zero `INTERNET` permission, zero ads, and full English / বাংলা localization.
+This guide gives you a clear tour of every screen and capability inside **Expense Manager**—designed around speed, accuracy, and total offline privacy.
 
-## Core Modules
+## Design & Privacy Experience
+- **Platform:** Native Android app (Kotlin, Jetpack Compose, Material Design 3, Room SQLite; supports Android 7.0+ / `minSdk = 24`, `targetSdk = 37`).
+- **Look & Feel:** Classic iOS Light (`#007AFF` accent, `#F2F2F7` / `#FFFFFF` grouped cards) and Pure OLED Dark (`#0A84FF` accent, `#000000` / `#1C1C1E`), adapting smoothly with a bottom `NavigationBar` on phones and a side `NavigationRail` on tablets/foldables.
+- **Your Privacy First:** 100% offline with zero `INTERNET` permission, zero ads, and seamless **English / বাংলা** switching (including optional Bengali numerals `১২৩`).
 
-### 1. Overview Dashboard
-- Total portfolio balance hero (with instant balance masking toggle), income, net expense, net cash flow, and savings rate KPIs.
-- Period selector & custom date filters, Today's Expense, Net After Debt, accounts carousel, budget progress bars, savings goal cards, 6-month cash flow chart, category breakdown donut, upcoming recurring bills, and debt reminders.
+---
 
-### 2. Double-Entry Ledger
-- **Default-Hidden Filter Panel:** Clean search bar + filter toggle button; search, type, account, category, and minimum-amount filters stay collapsed until tapped, showing an active filter badge when applied.
-- **Context-Aware Progressive Running Balances:** Every row shows its true chronological post-transaction balance regardless of display sort order:
-  - *Single Account Filter:* Exact native-currency passbook balance for that account.
-  - *Attribute Filter (Category / Type / Search / Min Amount):* Chronological cumulative net total across matching records plus account balance note.
-  - *All Accounts (Unfiltered):* Base-currency total portfolio net worth + per-account balance note (`Source → Destination` on transfers).
-- **Bulk & Lifecycle Actions:** Sort controls, multi-select bulk soft-delete, Snackbar Undo, Trash recovery modal (restore or permanent delete), double-entry line inspection, refund creation, and compensating reversal adjustments.
+## What You Will Find in Each Section
 
-### 3. Accounts, Categories & Lookup Manager
-- Cash, Bank, MFS, Savings, Credit Card, and Custom accounts with opening balance, reconciliation adjustments, archived account restoration, and account transaction history.
-- 2-level Parent → Subcategory hierarchy (`INCOME` / `EXPENSE`).
-- **Lookup Manager:** Centralized management of Payees/Payers, Payment Methods, and Transaction Statuses.
+### 1. Overview (Home Dashboard)
+- See your total balance right at the top—with a quick toggle to hide amounts when someone is nearby—alongside your Income, Net Expense, Net Cash Flow, and Savings Rate.
+- Switch time periods or custom date ranges to review Today's Expense, Net After Debt, your accounts carousel, budget progress, savings goals, 6-month cash flow chart, category donut chart, upcoming bills, and debt reminders.
 
-### 4. Financial Planning & Calendar (`Plan`)
-- **Budgets:** Multi-category junction budgets, threshold alerts, and period rollover carryovers.
-- **Savings Goals:** Goal tracking, contribution history, archival, and non-income allocations.
-- **Debts & Receivables:** Separate principal vs. interest accounting, installment schedules, overdue alerts, and payment logs.
-- **Recurring Rules:** Pause/resume controls, catch-up execution for missed dates, deterministic occurrence keys (`ruleId_yyyyMMdd`), and occurrence logs.
-- **Financial Calendar:** Unified daily view combining transactions, recurring schedules, debt due dates, and custom financial events.
+### 2. Ledger (Your Running Passbook)
+- **Clean, Default-Hidden Filters:** Keep your transaction feed clutter-free until you tap **Filter** to narrow down by Type, Account, Category, or Minimum Amount. A badge reminds you whenever filters are active.
+- **True Chronological Running Balance on Every Row:** No matter how you sort your list, you see the exact balance after each transaction:
+  - *Single Account Filter*: Your exact passbook balance for that account in its native currency.
+  - *Attribute Filter (Category / Type / Search / Min Amount)*: Your cumulative net running total across matching entries plus account balance context.
+  - *All Accounts (Unfiltered)*: Your total portfolio net worth in your base currency plus per-account balance notes (`Source → Destination` on transfers).
+- **Everyday Recovery & Control:** Sort entries, multi-select to soft-delete in bulk, tap **Undo** right away, restore or permanently remove items in **Trash**, inspect double-entry lines, issue refunds, or create compensating reversals without erasing history.
 
-### 5. Analytics, Interactive Drill-Downs & Exports (`Reports`)
-- **Default-Hidden Step-by-Step Filters:** Filter panel starts collapsed behind a clean toggle pill (`Filters`); expanding reveals a 3-step segmented drawer (`1. Date` → `2. Account` → `3. More`) with removable active filter chips across 10 dimensions.
-- **Interactive Drill-Downs:**
-  - Tapping any of the 5 Summary KPI cards (*Income*, *Expense*, *Avg Daily Spend*, *Net Cash Flow*, *Highest Expense Day*) or any Group Breakdown row across all 9 grouping dimensions (*Category*, *Subcategory*, *Account*, *Day*, *Week*, *Month*, *Payee*, *Payment Method*, *Status*) switches directly to the **Transactions** tab with matching auto-filters applied.
-  - Tapping any filtered transaction row opens the **Transaction Editor** directly for inspection or editing.
-- **Unified Exports:** 3-section CSV, 3-sheet OpenXML `.xlsx` (26 columns + splits), and paginated `PdfDocument` + native `PrintManager`.
+### 3. Accounts, Categories & Lookups
+- Create Cash, Bank, MFS, Savings, Credit Card, or Custom accounts with opening balances, quick balance reconciliations, archive/restore controls, and per-account histories.
+- Organize Income and Expense using 2-level **Parent → Subcategory** lists.
+- Customize your own **Payees/Payers**, **Payment Methods**, and **Statuses** anytime inside **More → Lookups**.
 
-### 6. Smart Transaction Editor & System Services
-- **Multi-Category Splits & Inline Calculator:** Split single transactions across categories; calculate expressions directly in the amount field (`CalculatorEvaluator`).
-- **Voice & Offline Receipt OCR:** Bilingual EN/বাংলা voice parser (word-numbers, relative dates, account hints) and on-device ML Kit Latin OCR via Camera or `PickVisualMedia` Photo Picker with mandatory user verification.
-- **Widgets, Background Jobs & About:** `BalanceSummaryWidget`, `BudgetProgressWidget`, `WorkManager` offline reminders (`ReminderWorker`), and a clean version-free bilingual **About** screen.
+### 4. Plan & Financial Calendar
+- **Budgets:** Create multi-category budgets in any currency (with automatic FX conversion and refund offsets), alert thresholds, and optional rollover carryovers.
+- **Savings Goals:** Track deposits and withdrawals toward your goals without artificially inflating your operating income.
+- **Debts & Receivables:** Keep loan principal separate from interest paid or received, track installment schedules, and get alerted to overdue due dates.
+- **Recurring Rules:** Set daily, weekly, monthly, or yearly bills with pause/resume controls, catch-up posting, and duplicate protection (`ruleId_yyyyMMdd`).
+- **Financial Calendar:** See your transactions, recurring bills, debt due dates, and custom events together on one monthly calendar.
+
+### 5. Reports, Drill-Downs & Complete Exports
+- **Default-Hidden 3-Step Filters:** Tap **Filters** to open the segmented drawer (**1. Date → 2. Account → 3. More**) with 10 filter dimensions and removable active filter chips.
+- **One-Tap Drill-Downs:** Tap any of the 5 Summary cards (*Income*, *Expense*, *Avg Daily Spend*, *Net Cash Flow*, *Highest Expense Day*) or any row across all 9 grouping views (*Category*, *Subcategory*, *Account*, *Day*, *Week*, *Month*, *Payee*, *Payment Method*, *Status*) to jump straight into matching transactions—then tap any row to open its editor directly.
+- **Full-Field Exports:** Share or save complete **CSV**, 3-sheet **Excel (`.xlsx`)**, or paginated **PDF / Print** reports including your Summary, Grouped Breakdown, and all 26 transaction fields plus splits.
+
+### 6. Smart Transaction Editor, Widgets & Reminders
+- **Splits & Built-In Calculator:** Split one receipt across multiple categories and evaluate math right in the amount field.
+- **Voice & Dual-Mode Receipt OCR:** Speak entries in English or বাংলা, or attach receipt photos via Camera or zero-permission Photo Picker. **Full Offline** builds scan immediately on-device; **Lite Play Services** builds download the OCR module on your first scan and keep your photo safely attached with a **Retry** button if you are offline.
+- **Widgets, Reminders & About:** Pin **Balance Summary** and **Budget Progress** widgets to your home screen, rely on offline **WorkManager** reminders, and review your app details on the clean, version-free bilingual **About** screen.

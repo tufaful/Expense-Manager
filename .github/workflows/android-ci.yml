@@ -52,6 +52,9 @@ jobs:
       - name: Run JVM & Robolectric unit tests
         run: ./gradlew :app:testDebugUnitTest --no-daemon
 
+      - name: Verify Lite Play Services OCR compilation
+        run: ./gradlew :app:compileDebugKotlin -PocrMode=lite --no-daemon
+
       - name: Build Debug APK
         run: ./gradlew :app:assembleDebug --no-daemon
 

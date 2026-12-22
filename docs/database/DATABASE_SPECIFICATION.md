@@ -1,45 +1,40 @@
-# Database Specification
+# Database Guide (Schema v3 — 25 Tables)
 
-- **Engine:** SQLite via Android Room (`expense_manager_v1.db`, `SCHEMA_VERSION = 3`, 25 entities)
-- **Migrations:** Deterministic schema upgrades preserved via `MIGRATION_1_2` and `MIGRATION_2_3` (`ExpenseDatabase.kt`).
-- **Integrity:** `PRAGMA foreign_keys = ON` enforced on every open, indexed foreign keys, UUID primary keys, soft-deletion (`deleted_at`) on transactions, unique `occurrence_key` on `recurring_occurrences`, and unique `(type, name)` index on `lookup_items`.
+If you want to understand how **Expense Manager** stores your records on your phone—and how your data stays safe when updating the app—here is the complete map of the local SQLite database (`expense_manager_v1.db`, powered by Android Room).
 
-## Schema Evolution
+- **Safety & Upgrades:** Foreign keys (`PRAGMA foreign_keys = ON`) stay enforced every time the database opens. Upgrading from older versions runs deterministic migrations (`MIGRATION_1_2`, `MIGRATION_2_3`) so you never lose existing records.
+- **Duplicate & Loss Protection:** Uses UUID primary keys, soft-deletion (`deleted_at`) so deleted entries go to your Trash first, unique occurrence keys (`ruleId_yyyyMMdd`) for recurring bills, and unique `(type, name)` indexing on your custom lookups.
 
-- **Initial Schema (v1):** Core accounting, multi-currency, accounts, 2-level categories, transactions, double-entry ledger, receipts, tags, budgets, savings, debts, recurring rules, backup history, and audit logs.
-- **`MIGRATION_1_2` (v1 -> v2):** Added biometric/accent/widget settings (`app_settings`), sync metadata fields, `budgets.rollover_carry_minor`, `debts` installment columns, and 5 new tables: `transaction_tags`, `budget_categories`, `financial_events`, `reminders`, `sync_outbox`.
-- **`MIGRATION_2_3` (v2 -> v3):** Added rich transaction attributes (`counterparty`, `status`, `tax_minor`, `quantity`, `unit`) plus 2 new tables: `transaction_splits` and `lookup_items`.
+## How the Schema Has Grown
+- **v1:** Core accounts, multi-currency FX, 2-level categories, transactions, double-entry ledger, receipts, tags, budgets, savings goals, debts, recurring rules, backup history, and audit logs.
+- **v2 (`MIGRATION_1_2`):** Added biometric/accent/widget settings, budget rollover carryovers, debt installment fields, and 5 tables (`transaction_tags`, `budget_categories`, `financial_events`, `reminders`, `sync_outbox`).
+- **v3 (`MIGRATION_2_3`):** Added Payee/Payer, Status, Tax, Quantity, and Unit transaction fields plus `transaction_splits` and `lookup_items`.
 
-## All 25 Tables
+## What Each of the 25 Tables Holds for You
 
-### Configuration, Currency & Directory Lookups (5)
-- `app_settings` — onboarding flag, language (`EN`/`BN`), Bengali numerals toggle, theme (`LIGHT`/`DARK`), base currency, PBKDF2 PIN hash/salt, biometric lock, `FLAG_SECURE`, balance masking, widget ordering.
-- `currencies` — supported & custom currencies with symbol and `decimal_places`.
-- `currency_rates` — historical FX conversion rates between currency pairs.
-- `categories` — self-referencing `parent_id -> categories.id`, max 2 levels (`INCOME`/`EXPENSE`).
-- `lookup_items` — centralized directory (`type` + `name`, unique index) for Payment Methods, Payees/Payers, and Transaction Statuses.
+### Settings, Currencies & Custom Lists (5)
+- `app_settings` — Your language (`EN`/`BN`), Bengali numerals toggle, theme (`LIGHT`/`DARK`), base currency, PBKDF2 PIN hash/salt, biometric lock, `FLAG_SECURE`, balance hiding, and widget preferences.
+- `currencies` — Built-in and custom currencies with symbols and decimal precision.
+- `currency_rates` — Historical exchange rates between currency pairs.
+- `categories` — Your 2-level Income/Expense categories (`parent_id → categories.id`).
+- `lookup_items` — Your custom Payment Methods, Payees/Payers, and Statuses.
 
 ### Accounts, Transactions & Double-Entry Ledger (7)
-- `accounts` — Cash, Bank, MFS, Savings, Credit Card, Custom; opening balance in `Long` minor units, archive & total-balance inclusion flags.
-- `transactions` — immutable original currency/amount/rate + `base_amount_minor`, `tax_minor`, `fee_minor`, `quantity`, `unit`, `counterparty`, `payment_method`, `status`, `reference`, `tags`, `is_reversed`, `related_transaction_id`, soft-delete `deleted_at`.
-- `ledger_entries` — authoritative signed `CREDIT`/`DEBIT` postings used to compute account balances.
-- `transaction_splits` — per-transaction multi-category split lines (`transaction_id` cascades on delete, `category_id`, `subcategory_id`, `amount_minor`, `note`).
-- `transaction_attachments` — locally stored receipt photo metadata (`filesDir/receipts/`).
-- `tags` — user-defined labels for filtering and organization.
-- `transaction_tags` — many-to-many join between `transactions` and `tags`.
+- `accounts` — Cash, Bank, MFS, Savings, Credit Card, and Custom accounts with opening balances and archive settings.
+- `transactions` — Your immutable original amount/currency/FX rate plus `base_amount_minor`, tax, fee, quantity, unit, counterparty, payment method, status, reference, tags, reversal links, and Trash timestamp.
+- `ledger_entries` — Signed `CREDIT`/`DEBIT` postings that drive every authoritative account balance.
+- `transaction_splits` — Per-transaction split lines across multiple categories/subcategories (cascades safely on delete).
+- `transaction_attachments` — Metadata pointing to your private receipt photos (`filesDir/receipts/`).
+- `tags` & `transaction_tags` — Custom labels and many-to-many links for filtering.
 
-### Financial Planning, Calendar & Reminders (9)
-- `budgets` — period limits, warning/exceeded thresholds, rollover flag, and `rollover_carry_minor`.
-- `budget_categories` — many-to-many join enabling multi-category budgets.
-- `savings_goals` — target amount, deadline, icon, and archival state.
-- `savings_contributions` — individual allocations toward savings goals.
-- `debts` — payable/receivable records with due dates and installment schedules (`installment_count`, `installment_interval_days`).
-- `debt_payments` — principal and interest repayment history linked to transactions.
-- `recurring_rules` — daily/weekly/monthly/yearly schedules with pause/resume state.
-- `recurring_occurrences` — execution log keyed by unique deterministic `occurrence_key` (`ruleId_yyyyMMdd`).
-- `financial_events` & `reminders` — calendar events and offline WorkManager reminder schedules.
+### Planning, Calendar & Reminders (10)
+- `budgets` & `budget_categories` — Single- or multi-category budgets with warning thresholds and rollover carryovers.
+- `savings_goals` & `savings_contributions` — Targets, deadlines, and non-income savings progress.
+- `debts` & `debt_payments` — Payable/receivable loans, installment plans, and principal vs. interest payment logs.
+- `recurring_rules` & `recurring_occurrences` — Schedules, pause/resume flags, and duplicate-proof occurrence logs.
+- `financial_events` & `reminders` — Your calendar events and offline WorkManager reminder schedules.
 
-### Sync Readiness, Backup & Audit (4)
-- `sync_outbox` — local change log structure (`LOCAL` status; offline-only).
-- `backup_history` — timestamps, scopes, encryption flags, and outcomes for backup/restore operations.
-- `audit_logs` — chronological audit trail for critical actions (PIN setup, backups, reversals, bulk edits).
+### Logs, Backups & Local Structure (3)
+- `sync_outbox` — Local change-log structure (`LOCAL` status only; no cloud sync runs).
+- `backup_history` — Record of every backup and restore you perform (time, scope, encryption, outcome).
+- `audit_logs` — Chronological log of important actions (PIN changes, backups, reversals, bulk edits).

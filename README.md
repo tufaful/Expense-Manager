@@ -1,132 +1,92 @@
 # Expense Manager (খরচ ব্যবস্থাপক)
 
-**100% Offline-First Personal Finance Manager for Android** — engineered with native Kotlin, Jetpack Compose, Material 3 (Classic iOS Light & Pure OLED Dark themes), and Room SQLite for deterministic accounting, full data ownership, and strict on-device privacy.
+Take complete control of your personal finances **100% offline**—your records stay on your Android phone, never on a cloud server, with **zero `INTERNET` permission, zero ads, and zero trackers**.
 
-> **Zero Cloud • Zero `INTERNET` Permission • Zero Ads • Zero Trackers**
-
----
-
-## Key Capabilities
-
-### Core Accounting & Ledger
-- **Exact Minor-Unit Arithmetic**: Monetary amounts are stored as signed `Long` minor units (cents/paisa), using `BigDecimal` (`RoundingMode.HALF_EVEN`) strictly for multi-currency conversion.
-- **Double-Entry Ledger Postings**: Every transaction generates authoritative `CREDIT` / `DEBIT` ledger entries; account balances are computed directly from `opening_balance_minor + SUM(signed_amount_minor)`.
-- **Filter-Aware Progressive Running Balances**: Every row in the Ledger displays its true chronological post-transaction balance regardless of display sort order:
-  - *Account filter active*: Exact passbook balance for the filtered account in its native currency.
-  - *Category / Type / Search / Amount filter active*: Chronological cumulative running total across matching records plus account balance context.
-  - *Unfiltered (All Accounts)*: Total portfolio net worth in base currency plus per-account balance notes (source → destination for transfers).
-- **Safe Reversals, Refunds & Trash Recovery**: Compensating reversal adjustments neutralize ledger balances without altering historical records; soft-deleted entries move to Trash with Snackbar **Undo**, bulk delete, restore, or permanent delete.
-- **2-Level Categories & Split Transactions**: Organize Income and Expense under parent categories and subcategories (max depth = 2) and split single receipts across multiple categories.
-- **Multi-Currency & Lookup Manager**: Track multiple currencies with custom precision and historical FX rates, plus centralized management of Payees/Payers, Payment Methods, and Statuses.
-
-### Planning, Reminders & Calendar
-- **Multi-Category & Rollover Budgets**: Budget across multiple categories with customizable warning/exceeded thresholds and period rollover carryovers.
-- **Savings Goals**: Allocate and track goal contributions without artificially inflating operating income.
-- **Debts & Receivables**: Separate principal (`DEBT_PRINCIPAL`, excluded from income/expense) from interest (`EXPENSE` / `INCOME`), track installments, and monitor overdue due dates.
-- **Recurring Rules & Events**: Daily, weekly, monthly, and yearly rules with deterministic occurrence keys (`ruleId_yyyyMMdd`) preventing duplicate generation, pause/resume controls, and catch-up scheduling.
-- **Financial Calendar & WorkManager Reminders**: Integrated monthly view of transactions, recurring bills, debt due dates, and custom reminders with offline notifications.
-
-### Analytics, Interactive Drill-Downs & Complete Exports
-- **Classic iOS Step-by-Step Reporting**: Default-hidden 3-step segmented filter drawer (`1. Date` → `2. Account` → `3. More`) covering 10 filter dimensions plus active removable filter chips.
-- **Interactive Summary & Group Drill-Downs**: Tapping any of the 5 Summary KPI cards (Income, Expense, Avg Daily Spend, Net Cash Flow, Highest Expense Day) or any Group Breakdown row across all 9 grouping modes (Category, Subcategory, Account, Day, Week, Month, Payee, Payment Method, Status) auto-filters the Reports **Transactions** tab; tapping any row opens the Transaction Editor directly.
-- **Complete 3-Section Exports (CSV, Excel `.xlsx`, PDF & Print)**:
-  - **CSV**: RFC-4180 compliant, formula-injection neutralized, containing Period Summary + Grouped Breakdown + all 26 transaction fields and split breakdowns.
-  - **Excel (`.xlsx`)**: Pure-Kotlin OpenXML workbook with 3 sheets (*Summary*, *Grouped Breakdown*, and 26-column *Transactions*).
-  - **PDF & System Print**: Paginated Android `PdfDocument` report including Summary KPIs, Category & Grouped breakdowns, multi-line rich transaction metadata + splits, and native `PrintManager` integration.
-
-### Smart Input & Customization
-- **On-Device Receipt OCR**: Attach photos via Camera or zero-permission Android Photo Picker (`PickVisualMedia`), parsed locally with Google ML Kit Text Recognition (interactive manual verification included).
-- **Bilingual Voice Entry & Arithmetic Keypad**: Natural language parser supporting English & Bengali digits/multipliers (`হাজার`, `লাখ`), relative dates (`আজ`, `গতকাল`, `yesterday`), and account hints, alongside a built-in math evaluator in the amount editor.
-- **Bilingual UI & Classic iOS Themes**: Full **English / বাংলা** localization with optional Bengali numerals (`১২৩`), Classic iOS Light and Pure OLED Dark themes (`#007AFF` / `#0A84FF`), and Home Screen Widgets (`BalanceSummaryWidget`, `BudgetProgressWidget`).
-
-### Security & Backups
-- **Zero-Network Guarantee**: Manifest declares no `INTERNET` permission; all ML Kit OCR, analytics, and exports run strictly on-device.
-- **Authentication & Protection**: PBKDF2WithHmacSHA256 salted PIN hash with exponential lockout protection, AndroidX `BiometricPrompt`, DataStore lifecycle auto-lock timer, optional `FLAG_SECURE` screen protection, and OS auto-backup opt-out.
-- **Encrypted Scoped Backups**: Export and restore `.emzip` (database + bundled receipts) or `.embackup` / `.json` scopes (`FULL`, `DATABASE_ONLY`, `SETTINGS_ONLY`, `CATEGORIES_ONLY`) protected with **AES-256-GCM** authenticated encryption and preview-before-restore validation.
+Built for everyday clarity and accounting precision, Expense Manager pairs a clean **Classic iOS Light & Pure OLED Dark** interface with a true double-entry ledger, bilingual **English & বাংলা** support, smart receipt scanning, and full-field reports you can export anytime.
 
 ---
 
-## Tech Stack & Architecture
+## Which Download Should You Choose?
 
-| Layer | Technologies |
-| :--- | :--- |
-| **UI** | Kotlin, Jetpack Compose, Material Design 3, Classic iOS Design System |
-| **State Management** | MVVM (`MainViewModel`), `StateFlow`, `collectAsStateWithLifecycle` |
-| **Persistence** | Room SQLite (Schema v3, 25 entities, KSP, `PRAGMA foreign_keys = ON`) |
-| **Background & Widgets** | WorkManager (`ReminderWorker`), Glance / AppWidgetProvider |
-| **Security & Crypto** | `PBKDF2WithHmacSHA256`, `AES/GCM/NoPadding`, `BiometricPrompt`, `FLAG_SECURE` |
-| **On-Device Vision** | Google ML Kit Text Recognition, Android Photo Picker (`PickVisualMedia`) |
-| **Exports** | OpenXML `.xlsx` (`ZipOutputStream`), `PdfDocument`, `PrintManager`, `FileProvider` |
-| **Testing** | JUnit 4, Robolectric (Shadow `PdfDocument`, real Room / Security audit specs) |
+If you are downloading from **GitHub Releases** (or installing from **Google Play Store**), pick the version that best fits your phone:
 
----
+| Download File | Receipt OCR Mode | Best For You If... |
+| :--- | :--- | :--- |
+| **`playstore.aab`** | Full Offline | You install from the **Google Play Store** (Play delivers only the files your phone needs for the smallest install size). |
+| **`offline-arm64-v8a.apk`** | Full Offline (100% built-in) | You use a modern 64-bit Android phone and want receipt scanning to work **immediately offline** with a compact APK (**recommended for direct downloads**). |
+| **`offline-armeabi-v7a.apk`** | Full Offline (100% built-in) | You use an older 32-bit Android phone and want built-in offline OCR. |
+| **`offline-universal.apk`** | Full Offline (100% built-in) | You are unsure about your phone's CPU type or are installing on an emulator. |
+| **`lite-playservices.apk`** | Play Services (on-demand) | You want the **smallest possible direct APK** and don't mind Google Play Services downloading the OCR model once on your first receipt scan (the app itself still has zero `INTERNET` permission). |
 
-## Project Structure
-
-```text
-app/src/main/java/com/example/
-├── core/localization/   # Bilingual English & বাংলা string tables + Localization provider
-├── data/
-│   ├── local/           # Room entities (25 tables), DAOs, ExpenseDatabase (v3), Migrations
-│   ├── preferences/     # DataStore user preferences (auto-lock, notifications, widget prefs)
-│   └── repository/      # ExpenseRepository, BackupExportManager, ReportExportHelper, DefaultSeeder
-├── domain/
-│   ├── model/           # Core enums & period models
-│   ├── service/         # AnalyticsCalculator (KPIs & running balances), ReportFilterEngine
-│   └── util/            # MoneyMath, DateUtils, VoiceParser, ReceiptOcrParser, CalculatorEvaluator
-├── security/            # SecurityManager (PBKDF2, AES-256-GCM), BiometricHelper
-├── ui/
-│   ├── components/      # Classic iOS grouped components, pickers, TransactionRow, Calculator keypad
-│   ├── screens/         # Overview, Ledger, Plan, Reports, Editor, Accounts/Categories, Lookups, Settings
-│   ├── state/           # MainViewModel & MainUiState
-│   └── theme/           # Classic iOS Light & Pure OLED Dark color tokens & typography
-├── widget/              # BalanceSummaryWidget, BudgetProgressWidget & WidgetUpdater
-└── worker/              # WorkManager offline reminders
-```
+> All builds share the same app ID (`com.tufaful.expensemanager`), so you can keep your data safely when updating or switching between variants using your encrypted backups.
 
 ---
 
-## Build & Verification
+## What You Can Do
 
-### Prerequisites & App Identity
-- **Application ID**: `com.tufaful.expensemanager` (`namespace = "com.example"`)
-- Android Gradle Plugin & JDK 17+ (preconfigured with Gradle wrapper `./gradlew`)
-- Android SDK matching `compileSdk = 37`, `minSdk = 24`, `targetSdk = 37`
+### Track Every Penny Accurately
+- **Exact Double-Entry Accounting**: Every income, expense, transfer, refund, and adjustment updates your account balances using exact integer minor units (paisa/cents)—so you never encounter rounding errors.
+- **Filter-Aware Progressive Running Balances**: See your true chronological balance right beneath every transaction row, no matter how you sort your list:
+  - *Filter by one account*: View that account's exact passbook balance after each entry.
+  - *Filter by category, type, search, or amount*: Track the cumulative running total of your matching transactions alongside the account balance.
+  - *View all accounts*: Check your total portfolio net worth in your base currency plus per-account balances (`Source → Destination` on transfers).
+- **Splits, Multi-Currency & 2-Level Categories**: Divide a single receipt across multiple categories, manage parent and subcategories (up to 2 levels), track multiple currencies with historical FX rates, and customize your own Payees/Payers, Payment Methods, and Statuses.
+- **Safe Reversals & Trash Recovery**: Reverse a mistake cleanly without losing history, or recover soft-deleted entries anytime via **Undo** or the **Trash** bin (your balances and signs always restore accurately).
 
-### Local Commands
+### Plan Ahead & Stay on Schedule
+- **Budgets with Rollover**: Set multi-category budgets in any currency (with automatic FX conversion and refund offsets), warning thresholds, and optional rollover carryovers.
+- **Savings Goals**: Track what you set aside toward goals without artificially inflating your income.
+- **Debts & Receivables**: Separate loan principal from interest paid or earned, track installments, and keep an eye on upcoming or overdue dates.
+- **Recurring Rules, Calendar & Reminders**: Automate daily, weekly, monthly, or yearly bills without duplicate entries, pause/resume schedules anytime, and view everything on your Financial Calendar with offline reminders.
+
+### Analyze Your Spending & Export Everything
+- **Clean, Default-Hidden Filters**: Both **Ledger** and **Reports** hide filter drawers until you tap **Filters**, giving you an uncluttered view of your numbers. In Reports, filter smoothly across 3 steps (`1. Date` → `2. Account` → `3. More`).
+- **One-Tap Drill-Downs**: Tap any of the 5 Summary cards (*Income*, *Expense*, *Avg Daily Spend*, *Net Cash Flow*, *Highest Expense Day*) or any row in **Groups** (Category, Subcategory, Account, Day, Week, Month, Payee, Payment Method, Status) to jump directly to matching transactions—and tap any transaction to open its editor immediately.
+- **Complete Exports (CSV, Excel `.xlsx`, PDF & Print)**:
+  - **CSV**: Spreadsheet-safe (formula-injection neutralized) with Period Summary, Grouped Breakdown, and all 26 transaction columns plus splits.
+  - **Excel (`.xlsx`)**: 3 ready-to-use sheets (*Summary*, *Grouped Breakdown*, and 26-column *Transactions*).
+  - **PDF & System Print**: Paginated A4 reports ready to save or print right from your phone.
+
+### Save Time with Smart Entry & Personalize Your App
+- **Receipt Scanning (Offline or Play Services Lite)**: Snap a receipt with your camera or choose one from your gallery using Android's zero-permission Photo Picker. In Lite builds, Google Play Services downloads the OCR model on your first scan and keeps your photo safely attached with a **Retry** button if you are offline.
+- **Bilingual Voice Entry & Inline Calculator**: Speak transactions in English or বাংলা (including word numbers like `হাজার`, `লাখ` and relative dates like `আজ` / `yesterday`), and calculate quick totals directly inside the amount field.
+- **English / বাংলা UI, OLED Dark Mode & Widgets**: Switch languages or Bengali numerals (`১২৩`) anytime, enjoy Classic iOS Light or Pure OLED Dark themes, and pin balance & budget widgets to your home screen.
+
+### Keep Your Data Private & Backed Up
+- **Zero-Network Privacy**: No `INTERNET` permission, no cloud sync, no ads, and no analytics tracking.
+- **App Lock & Screen Protection**: Lock your finances with a salted PBKDF2 PIN (with brute-force cooldown protection), fingerprint/face unlock (`BiometricPrompt`), auto-lock timer, and optional screenshot blocking (`FLAG_SECURE`).
+- **Encrypted Backups (`.emzip` / `.embackup`)**: Export your full database plus receipt photos—or just settings/categories—protected with **AES-256-GCM** encryption. You always see a preview of your records before anything is restored.
+
+---
+
+## Building From Source
+
+If you want to compile or test the app yourself:
+
+- **App ID**: `com.tufaful.expensemanager` (`namespace = "com.example"`)
+- **Requirements**: JDK 21, Android SDK (`compileSdk = 37`, `minSdk = 24`, `targetSdk = 37`)
 
 ```bash
-# Assemble Debug APK
+# Build the default Full Offline Debug APK
 ./gradlew assembleDebug
 
-# Run all JVM Unit & Robolectric Tests
+# Compile the Lite Play Services OCR variant
+./gradlew :app:compileDebugKotlin -PocrMode=lite
+
+# Run all accounting, export, security & Robolectric tests
 ./gradlew :app:testDebugUnitTest
 ```
 
-### GitHub Actions CI / CD
-- **Android CI** (`.github/workflows/android-ci.yml`): Runs unit/Robolectric tests, debug APK assembly, and Android lint on every push/PR to `main`/`master`, uploading test reports and Debug APK artifacts.
-- **Android Release** (`.github/workflows/android-release.yml`): Triggered on version tags (`v*`) or manual dispatch to run tests and build signed Release `.apk` & `.aab` bundles (set `SIGNING_KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` in GitHub Repository Secrets for signed Play Store releases).
-
-### Automated Test Suites
-- **`FinancialEngineUnitTest`**: Precision arithmetic, FX conversions, double-entry balances, running passbook & filtered cumulative balances, 2-level categories, splits, OCR/voice parsers, calculator evaluator, and interactive report drill-downs across all 9 grouping dimensions.
-- **`ReportExportRobolectricTest`**: Unified CSV, multi-sheet `.xlsx`, and paginated PDF exports with complete 26-column transaction fields and splits.
-- **`SecurityAuditRobolectricTest`**: PBKDF2 constant-time verification, AES-256-GCM encryption/tamper resistance, CSV formula-injection neutralization, PIN lockout enforcement, and `DefaultSeeder` integrity.
+For signed, R8-shrunk release builds (`arm64-v8a`, `armeabi-v7a`, `universal`, `lite-playservices`, and `playstore.aab`), see the [Release Guide](docs/product/RELEASE_GUIDE.md).
 
 ---
 
-## Documentation Index
+## Explore All Guides
 
-Comprehensive specifications live in the [`docs/`](docs/README.md) directory:
-
-- [Documentation Overview](docs/README.md)
-- [System Architecture](docs/architecture/SYSTEM_ARCHITECTURE.md)
-- [Database Specification (Schema v3 — 25 Tables)](docs/database/DATABASE_SPECIFICATION.md)
-- [Financial Business Rules](docs/business-logic/FINANCIAL_BUSINESS_RULES.md)
-- [Security & Privacy Specification](docs/security/SECURITY_AND_PRIVACY.md)
-- [Backup & Export Specification](docs/backup/BACKUP_AND_EXPORT_SPEC.md)
-- [Product Requirements (PRD & SRS)](docs/product/PRD_AND_SRS.md)
-- [User Manual (EN / বাংলা)](docs/product/USER_MANUAL.md)
-- [Release Readiness & Publishing Guide](docs/product/RELEASE_GUIDE.md)
-- [Test Plan & Engineering Log](docs/product/TEST_BUILD_CHANGELOG.md)
-- [Contributing Guidelines](CONTRIBUTING.md)
-- [Security Policy](SECURITY.md)
+- **Getting Started & Daily Use**: [User Manual (English / বাংলা)](docs/product/USER_MANUAL.md)
+- **Features & App Flow**: [Feature Guide & Specification](docs/product/PRD_AND_SRS.md)
+- **How Your Numbers Are Calculated**: [Financial & Accounting Guide](docs/business-logic/FINANCIAL_BUSINESS_RULES.md)
+- **Privacy, Lock & Encryption**: [Security & Privacy Guide](docs/security/SECURITY_AND_PRIVACY.md) • [Security Policy](SECURITY.md)
+- **Backups & Exports**: [Backup & Export Guide](docs/backup/BACKUP_AND_EXPORT_SPEC.md)
+- **Installing, Releasing & Verification**: [Release Guide](docs/product/RELEASE_GUIDE.md) • [Test & Change Log](docs/product/TEST_BUILD_CHANGELOG.md)
+- **Under the Hood (For Contributors)**: [System Architecture](docs/architecture/SYSTEM_ARCHITECTURE.md) • [Database Guide](docs/database/DATABASE_SPECIFICATION.md) • [Contributing Guide](CONTRIBUTING.md) • [Docs Index](docs/README.md)

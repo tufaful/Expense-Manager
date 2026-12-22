@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - 'v*'
+      - 'V*'
   workflow_dispatch:
 
 permissions:
@@ -11,7 +12,7 @@ permissions:
 
 jobs:
   release-build:
-    name: Build Release Artifacts
+    name: Build Multi-Artifact Release
     runs-on: ubuntu-latest
 
     steps:
@@ -27,12 +28,20 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Prepare keystores
+      - name: Prepare keystores and version tag
         env:
           SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
         run: |
           if [ -f debug.keystore.base64 ]; then
             base64 -d debug.keystore.base64 > debug.keystore
+          elif [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
           fi
           if [ -n "$SIGNING_KEYSTORE_BASE64" ]; then
             echo "$SIGNING_KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
@@ -40,6 +49,9 @@ jobs:
           else
             echo "HAS_RELEASE_KEYSTORE=false" >> "$GITHUB_ENV"
           fi
+          RAW_TAG="${GITHUB_REF_NAME:-dev}"
+          SAFE_TAG=$(echo "$RAW_TAG" | tr '/ ' '__')
+          echo "VERSION_TAG=$SAFE_TAG" >> "$GITHUB_ENV"
 
       - name: Ensure Gradle wrapper is executable
         run: chmod +x ./gradlew
@@ -47,35 +59,85 @@ jobs:
       - name: Run full test suite
         run: ./gradlew :app:testDebugUnitTest --no-daemon
 
-      - name: Build Signed Release APK & AAB
+      - name: Build Signed Full Offline APKs (arm64-v8a, armeabi-v7a, universal) & Play Store AAB
         if: env.HAS_RELEASE_KEYSTORE == 'true'
         env:
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew :app:assembleRelease :app:bundleRelease --no-daemon
+        run: |
+          mkdir -p release-dist
+          rm -rf app/build/outputs/apk/release app/build/outputs/bundle/release
 
-      - name: Build Debug APK fallback (when release keystore secrets are not set)
+          # 1. Full Offline APKs split by CPU ABI + Universal APK (R8 & resource shrinking enabled)
+          ./gradlew :app:assembleRelease -PocrMode=offline -PreleaseShrink=true -PsplitAbi=true --no-daemon
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk "release-dist/expense-manager-${VERSION_TAG}-offline-arm64-v8a.apk"
+          cp app/build/outputs/apk/release/app-armeabi-v7a-release.apk "release-dist/expense-manager-${VERSION_TAG}-offline-armeabi-v7a.apk"
+          cp app/build/outputs/apk/release/app-universal-release.apk "release-dist/expense-manager-${VERSION_TAG}-offline-universal.apk"
+
+          # 2. Google Play Store AAB (Full Offline; Play Store automatically delivers only the user's CPU slice)
+          ./gradlew :app:bundleRelease -PocrMode=offline -PreleaseShrink=true --no-daemon
+          cp app/build/outputs/bundle/release/app-release.aab "release-dist/expense-manager-${VERSION_TAG}-playstore.aab"
+
+      - name: Build Signed Lite Play Services APK (on-demand OCR, smallest direct APK)
+        if: env.HAS_RELEASE_KEYSTORE == 'true'
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          rm -rf app/build/outputs/apk/release
+          ./gradlew :app:assembleRelease -PocrMode=lite -PreleaseShrink=true -PsplitAbi=false --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk "release-dist/expense-manager-${VERSION_TAG}-lite-playservices.apk"
+
+      - name: Build Unoptimized Debug Fallback (when signing secrets are missing)
         if: env.HAS_RELEASE_KEYSTORE != 'true'
-        run: ./gradlew :app:assembleDebug --no-daemon
+        run: |
+          mkdir -p release-dist
+          ./gradlew :app:assembleDebug -PocrMode=offline --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk "release-dist/expense-manager-${VERSION_TAG}-debug-UNOPTIMIZED.apk"
+
+      - name: Generate Release Notes & Artifact Summary
+        run: |
+          {
+            if [ "$HAS_RELEASE_KEYSTORE" = "true" ]; then
+              echo "## Download Guide (${VERSION_TAG})"
+              echo ""
+              echo "| File | OCR Engine | Best For | Size |"
+              echo "| :--- | :--- | :--- | :--- |"
+              for f in release-dist/*; do
+                NAME=$(basename "$f")
+                SIZE=$(du -h "$f" | cut -f1)
+                case "$NAME" in
+                  *playstore.aab) echo "| \`$NAME\` | Full Offline | Google Play Store upload (smallest per-device install) | $SIZE |" ;;
+                  *offline-arm64-v8a.apk) echo "| \`$NAME\` | Full Offline (bundled) | Recommended direct APK for modern 64-bit phones | $SIZE |" ;;
+                  *offline-armeabi-v7a.apk) echo "| \`$NAME\` | Full Offline (bundled) | Older 32-bit Android phones | $SIZE |" ;;
+                  *offline-universal.apk) echo "| \`$NAME\` | Full Offline (bundled) | Universal APK for all CPUs / emulators | $SIZE |" ;;
+                  *lite-playservices.apk) echo "| \`$NAME\` | Play Services (on-demand) | Smallest direct APK (downloads OCR on first scan) | $SIZE |" ;;
+                  *) echo "| \`$NAME\` | Offline | Artifact | $SIZE |" ;;
+                esac
+              done
+              echo ""
+              echo "> All builds share \`com.tufaful.expensemanager\`, declare zero \`INTERNET\` permission, and include R8 minification & resource shrinking."
+            else
+              echo "> ⚠️ **Warning:** Release keystore secrets (\`SIGNING_KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, \`KEY_PASSWORD\`) are not configured."
+              echo "> An **unoptimized Debug APK** was generated as a fallback instead of R8-shrunk signed Release APKs and AAB."
+            fi
+          } > release-notes.md
+          cat release-notes.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload Release Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: expense-manager-release-outputs
-          path: |
-            app/build/outputs/apk/release/*.apk
-            app/build/outputs/bundle/release/*.aab
-            app/build/outputs/apk/debug/*.apk
-          if-no-files-found: warn
+          path: release-dist/*
+          if-no-files-found: error
           retention-days: 30
 
       - name: Publish GitHub Release on Tag
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
+          body_path: release-notes.md
           generate_release_notes: true
-          files: |
-            app/build/outputs/apk/release/*.apk
-            app/build/outputs/bundle/release/*.aab
-            app/build/outputs/apk/debug/*.apk
+          files: release-dist/*
