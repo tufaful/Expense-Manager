@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">Expense Manager</string>
+    <string name="app_lock_subtitle">Unlock to access your financial records</string>
+    <string name="file_provider_desc">Receipt and backup file sharing provider</string>
+    <string name="widget_balance_label">Balance &amp; Cash Flow</string>
+    <string name="widget_budget_label">Budget &amp; Savings</string>
+    <string name="widget_balance_name">Expense Manager Balance Summary</string>
+    <string name="widget_budget_name">Expense Manager Budget Progress</string>
+    <string name="widget_income_label">Income</string>
+    <string name="widget_expense_label">Expense</string>
+</resources>

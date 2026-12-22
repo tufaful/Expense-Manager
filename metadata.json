@@ -1,0 +1,6 @@
+{
+  "name": "Expense Manager",
+  "description": "100% offline-first personal expense manager with Classic iOS Light & Pure OLED Dark UI, double-entry ledger, progressive running balances, 2-level categories & splits, multi-currency, budgets, savings goals, debts, recurring entries, interactive drill-down reports, full 26-column CSV/Excel/PDF exports, voice/OCR entry, and AES-256-GCM encrypted backups.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

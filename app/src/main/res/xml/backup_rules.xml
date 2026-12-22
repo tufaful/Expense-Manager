@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- Exclude sensitive financial SQLite databases and security preferences from unencrypted OS auto-backup -->
+    <exclude domain="database" path="." />
+    <exclude domain="sharedpref" path="." />
+    <exclude domain="file" path="receipts/" />
+    <exclude domain="file" path="backups/" />
+    <exclude domain="file" path="datastore/" />
+</full-backup-content>
