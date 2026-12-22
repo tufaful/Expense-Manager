@@ -69,6 +69,7 @@ class FakePdfDocumentShadow {
 }
 
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
 class ReportExportRobolectricTest {
 
   private fun sampleCurrency() = CurrencyEntity(
