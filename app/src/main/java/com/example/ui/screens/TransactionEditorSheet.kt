@@ -120,12 +120,44 @@ data class TransactionEditorSeed(
   }
 }
 
-private data class SplitDraft(
+internal data class SplitDraft(
   val categoryId: String? = null,
   val subcategoryId: String? = null,
   val amountText: String = "",
   val note: String = "",
 )
+
+internal data class TransactionEditorSnapshot(
+  val editingId: String?,
+  val type: TransactionType,
+  val amountText: String,
+  val accountId: String,
+  val destAccountId: String,
+  val destAmountText: String,
+  val feeText: String,
+  val exchangeRateText: String,
+  val categoryId: String?,
+  val subcategoryId: String?,
+  val description: String,
+  val notes: String,
+  val tagsText: String,
+  val paymentMethod: String,
+  val reference: String,
+  val counterparty: String,
+  val status: String,
+  val taxText: String,
+  val quantity: String,
+  val unit: String,
+  val dateMillis: Long,
+  val merchantName: String,
+  val receiptPath: String?,
+  val splitMode: Boolean,
+  val splitDrafts: List<SplitDraft>,
+) {
+  fun hasChangesComparedTo(initial: TransactionEditorSnapshot, copiedFromExisting: Boolean): Boolean {
+    return copiedFromExisting || this != initial
+  }
+}
 
 private sealed interface ActiveTxPicker {
   data object Account : ActiveTxPicker
@@ -249,6 +281,72 @@ fun TransactionEditorSheet(
   var showDatePicker by remember { mutableStateOf(false) }
   var showTimePicker by remember { mutableStateOf(false) }
   var calcTarget by remember { mutableStateOf<String?>(null) } // "AMOUNT" or "TAX"
+  var showDiscardDialog by remember { mutableStateOf(false) }
+  var copiedFromExisting by remember { mutableStateOf(false) }
+
+  // Capture normalized initial state once so untouched defaults never trigger a discard prompt.
+  val initialSnapshot = remember {
+    TransactionEditorSnapshot(
+      editingId = editingId,
+      type = type,
+      amountText = amountText,
+      accountId = accountId,
+      destAccountId = destAccountId,
+      destAmountText = destAmountText,
+      feeText = feeText,
+      exchangeRateText = exchangeRateText,
+      categoryId = categoryId,
+      subcategoryId = subcategoryId,
+      description = description,
+      notes = notes,
+      tagsText = tagsText,
+      paymentMethod = paymentMethod,
+      reference = reference,
+      counterparty = counterparty,
+      status = status,
+      taxText = taxText,
+      quantity = quantity,
+      unit = unit,
+      dateMillis = dateMillis,
+      merchantName = merchantName,
+      receiptPath = receiptPath,
+      splitMode = splitMode,
+      splitDrafts = splitDrafts,
+    )
+  }
+
+  val hasUnsavedChanges by remember {
+    derivedStateOf {
+      val current = TransactionEditorSnapshot(
+        editingId = editingId,
+        type = type,
+        amountText = amountText,
+        accountId = accountId,
+        destAccountId = destAccountId,
+        destAmountText = destAmountText,
+        feeText = feeText,
+        exchangeRateText = exchangeRateText,
+        categoryId = categoryId,
+        subcategoryId = subcategoryId,
+        description = description,
+        notes = notes,
+        tagsText = tagsText,
+        paymentMethod = paymentMethod,
+        reference = reference,
+        counterparty = counterparty,
+        status = status,
+        taxText = taxText,
+        quantity = quantity,
+        unit = unit,
+        dateMillis = dateMillis,
+        merchantName = merchantName,
+        receiptPath = receiptPath,
+        splitMode = splitMode,
+        splitDrafts = splitDrafts,
+      )
+      current.hasChangesComparedTo(initialSnapshot, copiedFromExisting)
+    }
+  }
 
   val selectedAccount = state.accountMap[accountId] ?: activeAccounts.firstOrNull()
   val destAccount = state.accountMap[destAccountId]
@@ -425,10 +523,28 @@ fun TransactionEditorSheet(
     SimpleDateFormat("yyyy-MM-dd  HH:mm", Locale.US).format(Date(dateMillis))
   }
 
-  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  val currentHasUnsavedChanges by rememberUpdatedState(hasUnsavedChanges)
+  val requestDismiss: () -> Unit = {
+    if (currentHasUnsavedChanges) {
+      showDiscardDialog = true
+    } else {
+      onDismiss()
+    }
+  }
+
+  val sheetState = rememberModalBottomSheetState(
+    skipPartiallyExpanded = true,
+    confirmValueChange = { target ->
+      if (target == SheetValue.Hidden && currentHasUnsavedChanges) {
+        showDiscardDialog = true
+        false
+      } else {
+        true
+      }
+    },
+  )
   val formScrollState = rememberScrollState()
-  // Consume residual upward scroll/fling at the bottom edge so overscrolling
-  // cannot fight ModalBottomSheet's anchored draggable and cause bottom jitter.
+  // Consume residual upward scroll/fling at the bottom edge to prevent bottom-edge bounce/jitter.
   val editorNestedScrollConnection = remember {
     object : NestedScrollConnection {
       override fun onPostScroll(
@@ -445,11 +561,16 @@ fun TransactionEditorSheet(
   }
 
   ModalBottomSheet(
-    onDismissRequest = onDismiss,
+    onDismissRequest = requestDismiss,
     sheetState = sheetState,
+    sheetGesturesEnabled = false,
+    properties = ModalBottomSheetProperties(
+      shouldDismissOnBackPress = true,
+      shouldDismissOnClickOutside = true,
+    ),
     containerColor = MaterialTheme.colorScheme.background,
     contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
-    dragHandle = { com.example.ui.components.IosGrabberHandle() },
+    dragHandle = null,
   ) {
     Column(
       modifier = Modifier
@@ -466,8 +587,8 @@ fun TransactionEditorSheet(
             verticalAlignment = Alignment.CenterVertically,
           ) {
             TextButton(
-              onClick = onDismiss,
-              modifier = Modifier.heightIn(min = 48.dp),
+              onClick = requestDismiss,
+              modifier = Modifier.heightIn(min = 48.dp).testTag("tx_cancel_button"),
             ) {
               Text(
                 strings.cancel,
@@ -1088,6 +1209,7 @@ fun TransactionEditorSheet(
         Button(
           onClick = {
             editingId = null
+            copiedFromExisting = true
             dateMillis = System.currentTimeMillis()
             errorText = null
           },
@@ -1375,6 +1497,45 @@ fun TransactionEditorSheet(
         }) { Text(strings.confirm) }
       },
       dismissButton = { TextButton(onClick = { showTimePicker = false }) { Text(strings.cancel) } },
+    )
+  }
+
+  // Unsaved-changes confirmation dialog (Discard / Keep editing)
+  if (showDiscardDialog) {
+    AlertDialog(
+      onDismissRequest = { showDiscardDialog = false },
+      title = {
+        Text(if (isBn) "পরিবর্তন বাতিল করবেন?" else "Discard changes?")
+      },
+      text = {
+        Text(
+          if (isBn) {
+            "আপনার লেখা অসংরক্ষিত তথ্য মুছে যাবে।"
+          } else {
+            "Your unsaved entries will be lost."
+          },
+        )
+      },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            showDiscardDialog = false
+            onDismiss()
+          },
+          colors = ButtonDefaults.textButtonColors(contentColor = colors.expense),
+          modifier = Modifier.heightIn(min = 48.dp).testTag("tx_discard_confirm_button"),
+        ) {
+          Text(if (isBn) "বাতিল করুন" else "Discard")
+        }
+      },
+      dismissButton = {
+        TextButton(
+          onClick = { showDiscardDialog = false },
+          modifier = Modifier.heightIn(min = 48.dp).testTag("tx_discard_keep_button"),
+        ) {
+          Text(if (isBn) "থাকুন" else "Keep editing")
+        }
+      },
     )
   }
 }
