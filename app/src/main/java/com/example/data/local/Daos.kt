@@ -57,20 +57,26 @@ interface CurrencyDao {
 
 @Dao
 interface AccountDao {
-  @Query("SELECT * FROM accounts ORDER BY is_active DESC, created_at ASC")
+  @Query("SELECT * FROM accounts ORDER BY is_active DESC, sort_order ASC, created_at DESC")
   fun observeAll(): Flow<List<AccountEntity>>
 
-  @Query("SELECT * FROM accounts")
+  @Query("SELECT * FROM accounts ORDER BY is_active DESC, sort_order ASC, created_at DESC")
   suspend fun getAll(): List<AccountEntity>
 
   @Query("SELECT * FROM accounts WHERE id = :id")
   suspend fun getById(id: String): AccountEntity?
+
+  @Query("SELECT MIN(sort_order) FROM accounts WHERE is_active = 1")
+  suspend fun getMinActiveSortOrder(): Int?
 
   @Upsert
   suspend fun upsert(account: AccountEntity)
 
   @Upsert
   suspend fun upsertAll(accounts: List<AccountEntity>)
+
+  @Query("UPDATE accounts SET sort_order = :sortOrder, updated_at = :now WHERE id = :id")
+  suspend fun updateSortOrder(id: String, sortOrder: Int, now: Long = System.currentTimeMillis())
 
   @Query("UPDATE accounts SET is_active = :active, updated_at = :now WHERE id = :id")
   suspend fun setActive(id: String, active: Boolean, now: Long = System.currentTimeMillis())

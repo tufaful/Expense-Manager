@@ -4,8 +4,8 @@ This guide walks you through everything you need to get started and manage your 
 
 ## English
 
-- **Get Set Up:** Pick English or বাংলা, choose Classic iOS Light or Pure OLED Dark theme, and select your base currency. Then create your first account (Cash, Bank, bKash/MFS, Card, Savings, or Custom).
-- **Record Transactions Quickly:** Tap `+` or any quick-action tile to add Income, Expense, Transfer, or Refund entries. You can type math expressions right inside the amount box (like `250+120`) to calculate totals on the spot, or turn on **Splits** to divide one receipt across multiple categories. Transfers and debt principal payments stay excluded from your income/expense totals, while transfer fees count accurately as expenses.
+- **Get Set Up:** Pick English or বাংলা, choose Material 3 Light or Dark theme, and select your base currency. Then create your accounts (Cash, Bank, bKash/MFS, Card, Savings, or Custom). On the **Accounts** screen, mark a **Default Account** for quick entry and **long-press & drag** active accounts up or down to arrange their order.
+- **Record Transactions Quickly:** Tap `+` or any quick-action tile to add Income, Expense, Transfer, or Refund entries—when a specific account is open on the Dashboard it is pre-selected, and on **`All`** your **Default Account** is used automatically. You can type math expressions right inside the amount box (like `250+120`), turn on **Splits** to divide one receipt across categories, and count on the discard warning to prevent accidental closes when you have unsaved edits. Transfers and debt principal payments stay excluded from your income/expense totals, while transfer fees count accurately as expenses.
 - **Filter Ledger & Check Your Running Balance:**
   - Use the search bar anytime to find a transaction. When you need extra options, tap the **Filter** button to reveal Type, Account, Category, and Minimum Amount filters.
   - Under each transaction, you will see its true chronological running balance (no matter how you sort the list):
@@ -35,8 +35,8 @@ This guide walks you through everything you need to get started and manage your 
 
 এই গাইডে **Expense Manager** অ্যাপে সহজে শুরু করা এবং প্রতিদিন নির্ভুলভাবে হিসাব রাখার সব ধাপ তুলে ধরা হয়েছে।
 
-- **শুরু করুন:** প্রথমে আপনার পছন্দের ভাষা (ইংরেজি বা বাংলা), থিম (Classic iOS লাইট বা Pure OLED ডার্ক) এবং মূল মুদ্রা বেছে নিন। এরপর আপনার প্রথম অ্যাকাউন্ট (ক্যাশ, ব্যাংক, বিকাশ/MFS, কার্ড, সঞ্চয় বা কাস্টম) তৈরি করুন।
-- **দ্রুত লেনদেন লিখুন:** আয়, ব্যয়, স্থানান্তর বা রিফান্ড যোগ করতে `+` বোতাম বা কুইক-অ্যাকশন কার্ডে ট্যাপ করুন। অ্যামাউন্ট বক্সেই সরাসরি যোগ-বিয়োগ-গুণ-ভাগ (`250+120`) করতে পারবেন, আর একটি রসিদ একাধিক খাতে ভাগ করতে **Splits** ব্যবহার করুন। অ্যাকাউন্ট স্থানান্তরের মূল টাকা ও ঋণের আসল আয়/ব্যয়ে যুক্ত হয় না, তবে ট্রান্সফার ফি সঠিকভাবে খরচ হিসেবে হিসাব হয়।
+- **শুরু করুন:** প্রথমে আপনার পছন্দের ভাষা (ইংরেজি বা বাংলা), থিম (Material 3 লাইট বা ডার্ক) এবং মূল মুদ্রা বেছে নিন। এরপর আপনার অ্যাকাউন্টগুলো (ক্যাশ, ব্যাংক, বিকাশ/MFS, কার্ড, সঞ্চয় বা কাস্টম) তৈরি করুন। **Accounts** স্ক্রিন থেকে একটি **ডিফল্ট অ্যাকাউন্ট** সেট করতে পারবেন এবং কার্ড চেপে ধরে উপরে-নিচে টেনে সিরিয়াল সাজাতে পারবেন।
+- **দ্রুত লেনদেন লিখুন:** আয়, ব্যয়, স্থানান্তর বা রিফান্ড যোগ করতে `+` বোতাম বা কুইক-অ্যাকশন কার্ডে ট্যাপ করুন—ড্যাশবোর্ডে কোনো নির্দিষ্ট অ্যাকাউন্ট খোলা থাকলে সেটি, আর **`All`** থাকলে আপনার **ডিফল্ট অ্যাকাউন্ট** আগে থেকেই সিলেক্ট থাকবে। অ্যামাউন্ট বক্সেই সরাসরি যোগ-বিয়োগ-গুণ-ভাগ (`250+120`) করতে পারবেন, একটি রসিদ একাধিক খাতে ভাগ করতে **Splits** ব্যবহার করুন, এবং ফর্মে তথ্য লেখা থাকলে ভুল করে Cancel/Back বা বাইরে ট্যাপ করলে নিশ্চিতকরণ ডায়ালগ আপনাকে সুরক্ষা দেবে। অ্যাকাউন্ট স্থানান্তরের মূল টাকা ও ঋণের আসল আয়/ব্যয়ে যুক্ত হয় না, তবে ট্রান্সফার ফি সঠিকভাবে খরচ হিসেবে হিসাব হয়।
 - **লেজার ফিল্টার ও পর্যায়ক্রমিক স্থিতি (Running Balance):**
   - যেকোনো সময় সার্চ করে লেনদেন খুঁজে নিন। আরও ফিল্টার দরকার হলে **ফিল্টার** বোতামে ট্যাপ করে ধরন, অ্যাকাউন্ট, ক্যাটাগরি ও ন্যূনতম টাকার ফিল্টার খুলুন।
   - আপনি যেভাবেই তালিকা সাজান না কেন, প্রতিটি লেনদেনের নিচে তার আসল কালানুক্রমিক পরবর্তী স্থিতি দেখানো হয়:

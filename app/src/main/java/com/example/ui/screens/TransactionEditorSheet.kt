@@ -1187,45 +1187,51 @@ fun TransactionEditorSheet(
         Spacer(Modifier.height(16.dp))
       }
 
-      // Sticky Bottom Action Bar: DELETE | COPY | OK
+      // Sticky Bottom Action Bar: Delete | Copy | Save
       com.example.ui.components.IosHairlineDivider()
       Row(
         modifier = Modifier
           .fillMaxWidth()
           .background(MaterialTheme.colorScheme.surface)
-          .padding(horizontal = 14.dp, vertical = 10.dp),
+          .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
         if (editingId != null && onDelete != null) {
-          Button(
+          FilledTonalButton(
             onClick = { onDelete(editingId!!); onDismiss() },
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = colors.expense),
+            shape = RoundedCornerShape(50),
+            colors = ButtonDefaults.filledTonalButtonColors(
+              containerColor = colors.expenseContainer,
+              contentColor = colors.expense,
+            ),
             modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("tx_delete_button"),
           ) {
-            Text(strings.delete.uppercase(), maxLines = 1)
+            Text(strings.delete, maxLines = 1)
           }
         }
-        Button(
+        FilledTonalButton(
           onClick = {
             editingId = null
             copiedFromExisting = true
             dateMillis = System.currentTimeMillis()
             errorText = null
           },
-          shape = RoundedCornerShape(12.dp),
-          colors = ButtonDefaults.buttonColors(containerColor = colors.transfer),
+          shape = RoundedCornerShape(50),
+          colors = ButtonDefaults.filledTonalButtonColors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+          ),
           modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("tx_copy_button"),
         ) {
-          Text(strings.copyLabel.uppercase(), maxLines = 1)
+          Text(strings.copyLabel, maxLines = 1)
         }
         Button(
           onClick = { doSave() },
-          shape = RoundedCornerShape(12.dp),
+          shape = RoundedCornerShape(50),
           colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
           modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("save_transaction_button"),
         ) {
-          Text(strings.okLabel.uppercase(), maxLines = 1)
+          Text(strings.okLabel, maxLines = 1)
         }
       }
     }

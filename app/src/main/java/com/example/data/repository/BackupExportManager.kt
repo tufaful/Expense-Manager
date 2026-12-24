@@ -72,6 +72,7 @@ class BackupExportManager(private val context: Context, private val repository: 
           put("autoLockSeconds", s.autoLockSeconds); put("screenshotProtection", s.screenshotProtection)
           put("budgetAlertThreshold", s.budgetAlertThreshold); put("primaryAccent", s.primaryAccent)
           put("widgetOrder", s.widgetOrder)
+          put("defaultAccountId", s.defaultAccountId ?: JSONObject.NULL)
         })
         totalCount++
       }
@@ -132,7 +133,7 @@ class BackupExportManager(private val context: Context, private val repository: 
           put(JSONObject().apply {
             put("id", a.id); put("name", a.name); put("accountType", a.accountType); put("currencyId", a.currencyId)
             put("openingBalanceMinor", a.openingBalanceMinor); put("description", a.description)
-            put("iconKey", a.iconKey); put("colorHex", a.colorHex); put("isActive", a.isActive)
+            put("iconKey", a.iconKey); put("colorHex", a.colorHex); put("sortOrder", a.sortOrder); put("isActive", a.isActive)
             put("createdAt", a.createdAt); put("updatedAt", a.updatedAt)
           })
         }
@@ -492,6 +493,11 @@ class BackupExportManager(private val context: Context, private val repository: 
               budgetAlertThreshold = s.optInt("budgetAlertThreshold", cur.budgetAlertThreshold),
               primaryAccent = s.optString("primaryAccent", cur.primaryAccent),
               widgetOrder = s.optString("widgetOrder", cur.widgetOrder),
+              defaultAccountId = if (s.has("defaultAccountId")) {
+                if (s.isNull("defaultAccountId")) null else s.optString("defaultAccountId").takeIf { it.isNotBlank() }
+              } else {
+                cur.defaultAccountId
+              },
             )
           )
         }
@@ -523,7 +529,9 @@ class BackupExportManager(private val context: Context, private val repository: 
               id = o.getString("id"), name = o.getString("name"), accountType = o.getString("accountType"),
               currencyId = o.getString("currencyId"), openingBalanceMinor = o.optLong("openingBalanceMinor", 0L),
               description = o.optString("description", ""), iconKey = o.optString("iconKey", "wallet"),
-              colorHex = o.optLong("colorHex", 0xFF059669), isActive = o.optBoolean("isActive", true),
+              colorHex = o.optLong("colorHex", 0xFF059669),
+              sortOrder = o.optInt("sortOrder", 0),
+              isActive = o.optBoolean("isActive", true),
               createdAt = o.optLong("createdAt", System.currentTimeMillis()), updatedAt = o.optLong("updatedAt", System.currentTimeMillis()),
             )
           })

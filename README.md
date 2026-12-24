@@ -2,7 +2,7 @@
 
 Take complete control of your personal finances **100% offline**—your records stay on your Android phone, never on a cloud server, with **zero `INTERNET` permission, zero ads, and zero trackers**.
 
-Built for everyday clarity and accounting precision, Expense Manager pairs a clean **Classic iOS Light & Pure OLED Dark** interface with a true double-entry ledger, bilingual **English & বাংলা** support, smart receipt scanning, and full-field reports you can export anytime.
+Built for everyday clarity and accounting precision, Expense Manager pairs an authentic **Android Material 3 Light & Dark** interface with a true double-entry ledger, bilingual **English & বাংলা** support, smart receipt scanning, and full-field reports you can export anytime.
 
 ---
 
@@ -50,7 +50,10 @@ If you are downloading from **GitHub Releases** (or installing from **Google Pla
 ### Save Time with Smart Entry & Personalize Your App
 - **Receipt Scanning (Offline or Play Services Lite)**: Snap a receipt with your camera or choose one from your gallery using Android's zero-permission Photo Picker. In Lite builds, Google Play Services downloads the OCR model on your first scan and keeps your photo safely attached with a **Retry** button if you are offline.
 - **Bilingual Voice Entry & Inline Calculator**: Speak transactions in English or বাংলা (including word numbers like `হাজার`, `লাখ` and relative dates like `আজ` / `yesterday`), and calculate quick totals directly inside the amount field.
-- **English / বাংলা UI, OLED Dark Mode & Widgets**: Switch languages or Bengali numerals (`১২৩`) anytime, enjoy Classic iOS Light or Pure OLED Dark themes, and pin balance & budget widgets to your home screen.
+- **Custom Account Tabs, Default Account & Drag Reorder**: Browse your Dashboard with **`All`** pinned on the left and active accounts ordered **newest → oldest**—or **long-press and drag** cards in **Accounts** to set your own serial order. Mark one **Default Account** so quick entries pre-select it automatically whenever you are on `All`.
+- **Safe Transaction Entry Modal**: Disable accidental swipe-down closes inside the income/expense editor, with a clear **discard confirmation** if you tap Cancel, Back, or outside with unsaved changes.
+- **Interactive Dashboard Drill-Downs**: Tap any Dashboard metric row to inspect matching breakdowns, charts, and transactions without leaving your overview.
+- **English / বাংলা UI, Material 3 Dark Mode & Widgets**: Switch languages or Bengali numerals (`১২৩`) anytime, enjoy calm Material 3 Light or Dark themes, and pin balance & budget widgets to your home screen.
 
 ### Keep Your Data Private & Backed Up
 - **Zero-Network Privacy**: No `INTERNET` permission, no cloud sync, no ads, and no analytics tracking.

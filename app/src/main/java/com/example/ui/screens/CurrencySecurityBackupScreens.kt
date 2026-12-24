@@ -671,9 +671,9 @@ fun AboutScreen(
         Spacer(Modifier.height(10.dp))
         Text(
           text = if (isBn) {
-            "নির্ভুল হিসাবরক্ষণ, পূর্ণ তথ্য নিয়ন্ত্রণ এবং সম্পূর্ণ গোপনীয়তার জন্য নির্মিত আধুনিক ক্লাসিক iOS ও OLED ডার্ক থিমযুক্ত অফলাইন অ্যাপ্লিকেশন। কোনো বিজ্ঞাপন, ট্র্যাকার বা ক্লাউড অ্যাকাউন্ট ছাড়াই আপনার সব আর্থিক তথ্য নিরাপদে আপনার ডিভাইস-এই সংরক্ষিত থাকে।"
+            "দৈনন্দিন আয়-ব্যয়, বাজেট ও হিসাবরক্ষণের জন্য তৈরি একটি ব্যক্তিগত অফলাইন অ্যান্ড্রয়েড অ্যাপ। কোনো বিজ্ঞাপন, ট্র্যাকার বা ক্লাউড অ্যাকাউন্ট ছাড়াই সব তথ্য আপনার ফোনেই সংরক্ষিত থাকে।"
           } else {
-            "Engineered for accounting precision, complete data ownership, and strict privacy with Classic iOS Light and Pure OLED Dark themes. All financial records stay locally on your device with zero ads, telemetry, or cloud dependencies."
+            "A personal offline Android app for tracking income, expenses, and budgets. All records stay on your device with no ads, trackers, or cloud accounts."
           },
           style = MaterialTheme.typography.bodyMedium,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -694,17 +694,11 @@ fun AboutScreen(
           ) {
             com.example.ui.components.IosSquircleIcon(
               icon = icon,
-              backgroundColor = when (idx % 6) {
-                0 -> MaterialTheme.colorScheme.primary
-                1 -> colors.income
-                2 -> colors.transfer
-                3 -> colors.warning
-                4 -> colors.savings
-                else -> Color(0xFF5856D6)
-              },
-              boxSize = 32.dp,
-              iconSize = 18.dp,
-              cornerRadius = 8.dp,
+              backgroundColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+              iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
+              boxSize = 36.dp,
+              iconSize = 19.dp,
+              cornerRadius = 18.dp,
             )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
               Text(
@@ -732,14 +726,14 @@ fun AboutScreen(
             "নেটওয়ার্ক অনুমতি" to "শূন্য (Zero INTERNET Permission)",
             "ডাটাবেস ইঞ্জিন" to "স্থানীয় Room SQLite + অ্যাটমিক লেজার",
             "ব্যাকআপ ফরম্যাট" to "AES-256-GCM এনক্রিপ্টেড (.emzip / .embackup)",
-            "থিম ও ভাষা" to "ক্লাসিক iOS লাইট ও ডার্ক • বাংলা / English",
+            "থিম ও ভাষা" to "Material 3 লাইট ও ডার্ক • বাংলা / English",
           )
         } else {
           listOf(
             "Network Access" to "Zero INTERNET Permission",
             "Storage Engine" to "Local Room SQLite + Atomic Ledger",
             "Backup Security" to "AES-256-GCM Encrypted (.emzip / .embackup)",
-            "Appearance & Locale" to "Classic iOS Light & OLED Dark • EN / বাংলা",
+            "Appearance & Locale" to "Material 3 Light & Dark • EN / বাংলা",
           )
         }
         techFacts.forEachIndexed { idx, (label, value) ->

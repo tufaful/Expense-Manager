@@ -135,8 +135,40 @@ class ExpenseRepository(val db: ExpenseDatabase) {
   // ---- Accounts ----
   suspend fun saveAccount(account: AccountEntity) {
     db.withTransaction {
-      db.accountDao().upsert(account.copy(updatedAt = System.currentTimeMillis()))
+      val existing = db.accountDao().getById(account.id)
+      val toSave = if (existing == null) {
+        val nextFrontOrder = (db.accountDao().getMinActiveSortOrder() ?: 1) - 1
+        account.copy(sortOrder = nextFrontOrder, updatedAt = System.currentTimeMillis())
+      } else {
+        account.copy(sortOrder = existing.sortOrder, updatedAt = System.currentTimeMillis())
+      }
+      db.accountDao().upsert(toSave)
       logAudit("UPSERT", "ACCOUNT", account.id, "Saved account ${account.name}")
+    }
+  }
+
+  suspend fun setDefaultAccount(accountId: String?): Result<Unit> {
+    return db.withTransaction {
+      if (accountId != null) {
+        val acc = db.accountDao().getById(accountId)
+        if (acc == null || !acc.isActive) {
+          return@withTransaction Result.failure(IllegalArgumentException("Active account not found"))
+        }
+      }
+      val cur = db.settingsDao().getSettings() ?: AppSettingsEntity()
+      db.settingsDao().upsert(cur.copy(defaultAccountId = accountId, updatedAt = System.currentTimeMillis()))
+      logAudit("DEFAULT", "ACCOUNT", accountId ?: "NONE", "Updated default account")
+      Result.success(Unit)
+    }
+  }
+
+  suspend fun reorderAccounts(orderedActiveIds: List<String>) {
+    db.withTransaction {
+      val now = System.currentTimeMillis()
+      orderedActiveIds.forEachIndexed { idx, id ->
+        db.accountDao().updateSortOrder(id, idx, now)
+      }
+      logAudit("REORDER", "ACCOUNT", "LIST", "Reordered ${orderedActiveIds.size} accounts")
     }
   }
 
@@ -144,6 +176,10 @@ class ExpenseRepository(val db: ExpenseDatabase) {
     return db.withTransaction {
       val count = db.accountDao().countTransactionsForAccount(accountId)
       val acc = db.accountDao().getById(accountId) ?: return@withTransaction Result.failure(IllegalArgumentException("Account not found"))
+      val curSettings = db.settingsDao().getSettings()
+      if (curSettings?.defaultAccountId == accountId) {
+        db.settingsDao().upsert(curSettings.copy(defaultAccountId = null, updatedAt = System.currentTimeMillis()))
+      }
       if (count > 0) {
         db.accountDao().setActive(accountId, false)
         logAudit("ARCHIVE", "ACCOUNT", accountId, "Archived account with $count transactions")

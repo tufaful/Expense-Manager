@@ -2,9 +2,9 @@
 
 If you are curious how **Expense Manager** works under the hood—or you want to navigate the source code—here is how the app keeps your UI responsive, your accounting reliable, and your data completely offline:
 
-- **Modern Native Android UI:** Built with Kotlin, Jetpack Compose, and Material Design 3 using Classic iOS Light (`#007AFF`) and Pure OLED Dark (`#0A84FF`) semantic design tokens (`Theme.kt`, `IosComponents.kt`).
+- **Modern Native Android UI:** Built with Kotlin, Jetpack Compose, and authentic Material Design 3 using calm Sapphire Finance Light (`#0B57D0`) and Dark (`#A8C7FA`) semantic tokens (`Color.kt`, `Theme.kt`, `CommonComponents.kt`).
 - **Predictable State Flow:** Uses MVVM (`MainViewModel`, `StateFlow<MainUiState>`, and lifecycle-aware `collectAsStateWithLifecycle()`) so every screen updates immediately when your data changes.
-- **Safe On-Device Storage:** Uses Room SQLite (`ExpenseDatabase`, Schema v3, 25 entities) with KSP, `PRAGMA foreign_keys = ON`, incremental migrations (`MIGRATION_1_2`, `MIGRATION_2_3`), and atomic `withTransaction` writes.
+- **Safe On-Device Storage:** Uses Room SQLite (`ExpenseDatabase`, Schema v4, 25 entities) with KSP, `PRAGMA foreign_keys = ON`, incremental migrations (`MIGRATION_1_2`, `MIGRATION_2_3`, `MIGRATION_3_4`), and atomic `withTransaction` writes.
 - **Clean Wiring:** Manual constructor injection inside `ExpenseManagerApp` keeps startup fast and dependencies transparent.
 - **Zero-Network Privacy:** `AndroidManifest.xml` omits `INTERNET` permission—no cloud servers, no telemetry, no accounts, and no ads.
 
@@ -19,7 +19,7 @@ If you are curious how **Expense Manager** works under the hood—or you want to
    - `service/ReceiptOcrContract` + source-selected `data.ocr.ReceiptOcrEngine`: Switches cleanly between bundled **Full Offline** (`src/ocrOffline`) and **Lite Play Services** (`src/ocrLite`) OCR without using Gradle product flavors.
    - `util/`: `MoneyMath` (`Long` minor units + `BigDecimal` FX), `DateUtils`, `VoiceParser`, `ReceiptOcrParser`, and `CalculatorEvaluator`.
 3. **Storage, Backups & Exports (`com.example.data`):**
-   - `local/`: 25 Room entities, reactive `Flow` DAOs, `ExpenseDatabase` (`SCHEMA_VERSION = 3`), and `DefaultSeeder` (only starter currencies, categories, payment methods, and statuses—never fake transactions).
+   - `local/`: 25 Room entities, reactive `Flow` DAOs, `ExpenseDatabase` (`SCHEMA_VERSION = 4`), and `DefaultSeeder` (only starter currencies, categories, payment methods, and statuses—never fake transactions).
    - `preferences/`: DataStore preferences (`UserPrefsStore`) for auto-lock timers, reminders, and widget metadata.
    - `repository/`: `ExpenseRepository`, `BackupExportManager` (scoped `.emzip` / `.embackup`), and `ReportExportHelper` (3-section 26-column CSV, 3-sheet OpenXML `.xlsx`, and paginated `PdfDocument` + `PrintManager`).
 4. **Security (`com.example.security`):**

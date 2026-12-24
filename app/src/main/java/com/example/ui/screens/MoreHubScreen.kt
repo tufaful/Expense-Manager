@@ -66,22 +66,7 @@ fun MoreHubScreen(
     verticalArrangement = Arrangement.spacedBy(18.dp),
   ) {
     item {
-      IosLargeTitleHeader(
-        title = strings.navMore,
-        trailing = {
-          Surface(
-            color = MaterialTheme.colorScheme.primaryContainer,
-            shape = RoundedCornerShape(50),
-          ) {
-            Text(
-              if (state.isBn) "১০০% অফলাইন" else "100% Offline",
-              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-              color = MaterialTheme.colorScheme.primary,
-              modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-            )
-          }
-        },
-      )
+      IosLargeTitleHeader(title = strings.navMore)
     }
 
     // Group 1: Security & Backup
@@ -92,17 +77,21 @@ fun MoreHubScreen(
       ) {
         IosNavigationRow(
           icon = Icons.Rounded.Lock,
-          iconBgColor = Color(0xFF34C759),
+          iconBgColor = MaterialTheme.colorScheme.surfaceContainerHigh,
           title = strings.securityTitle,
-          trailing = if (state.settings.pinEnabled) "PIN ON" else "PIN OFF",
+          trailing = if (state.settings.pinEnabled) {
+            if (state.isBn) "চালু" else "On"
+          } else {
+            if (state.isBn) "বন্ধ" else "Off"
+          },
           modifier = Modifier.testTag("menu_security"),
           onClick = { onNavigate(SecondaryScreen.SECURITY) },
         )
         IosNavigationRow(
           icon = Icons.Rounded.Backup,
-          iconBgColor = Color(0xFF007AFF),
+          iconBgColor = MaterialTheme.colorScheme.surfaceContainerHigh,
           title = strings.backupRestoreTitle,
-          trailing = "ZIP / AES-256",
+          trailing = if (state.isBn) "এনক্রিপ্টেড" else "Encrypted",
           showDivider = false,
           modifier = Modifier.testTag("menu_backup"),
           onClick = { onNavigate(SecondaryScreen.BACKUP) },
@@ -112,13 +101,16 @@ fun MoreHubScreen(
 
     // Group 2: General & Finance
     item {
+      val currentThemeLabel = runCatching { ThemeMode.valueOf(state.settings.themeMode) }
+        .getOrDefault(ThemeMode.SYSTEM)
+        .label(state.isBn)
       IosGroupedSection(
         header = if (state.isBn) "সাধারণ ও অ্যাকাউন্ট" else "General & Finance",
         modifier = Modifier.padding(horizontal = 16.dp),
       ) {
         IosNavigationRow(
           icon = Icons.Rounded.AccountBalanceWallet,
-          iconBgColor = Color(0xFF5856D6),
+          iconBgColor = MaterialTheme.colorScheme.surfaceContainerHigh,
           title = strings.accounts,
           trailing = "${state.accounts.count { it.isActive }}",
           modifier = Modifier.testTag("menu_accounts"),
@@ -126,14 +118,14 @@ fun MoreHubScreen(
         )
         IosNavigationRow(
           icon = Icons.Rounded.DarkMode,
-          iconBgColor = Color(0xFF636366),
+          iconBgColor = MaterialTheme.colorScheme.surfaceContainerHigh,
           title = if (state.isBn) "ডিসপ্লে ও থিম" else "Display & Theme",
-          trailing = state.settings.themeMode,
+          trailing = currentThemeLabel,
           onClick = { showDisplayDialog = true },
         )
         IosNavigationRow(
           icon = Icons.Rounded.CurrencyExchange,
-          iconBgColor = Color(0xFFFF9500),
+          iconBgColor = MaterialTheme.colorScheme.surfaceContainerHigh,
           title = strings.currenciesTitle,
           trailing = "${state.baseCurrency.code} (${state.baseCurrency.symbol})",
           modifier = Modifier.testTag("menu_currencies"),
@@ -141,7 +133,7 @@ fun MoreHubScreen(
         )
         IosNavigationRow(
           icon = Icons.Rounded.Translate,
-          iconBgColor = Color(0xFF32ADE6),
+          iconBgColor = MaterialTheme.colorScheme.surfaceContainerHigh,
           title = strings.languageTitle,
           trailing = if (state.isBn) "বাংলা" else "English",
           showDivider = false,
@@ -231,25 +223,27 @@ fun MoreHubScreen(
         )
         IosNavigationRow(
           icon = Icons.Rounded.Dataset,
-          iconBgColor = Color(0xFF007AFF),
+          iconBgColor = MaterialTheme.colorScheme.surfaceContainerHigh,
           title = strings.loadDemoData,
-          trailing = if (state.isBn) "সব ফিচার টেস্ট" else "Test all",
+          trailing = "",
           modifier = Modifier.testTag("menu_load_demo"),
           onClick = { vm.loadDemoData() },
         )
         IosNavigationRow(
           icon = Icons.Rounded.DeleteSweep,
-          iconBgColor = Color(0xFFFF3B30),
+          iconBgColor = MaterialTheme.colorScheme.errorContainer,
+          iconTint = MaterialTheme.colorScheme.error,
+          useTonalIcon = true,
           title = strings.clearDemoData,
-          trailing = "demo_*",
+          trailing = "",
           modifier = Modifier.testTag("menu_clear_demo"),
           onClick = { showClearDemoDialog = true },
         )
         IosNavigationRow(
           icon = Icons.Rounded.Info,
-          iconBgColor = Color(0xFF8E8E93),
+          iconBgColor = MaterialTheme.colorScheme.surfaceContainerHigh,
           title = strings.aboutTitle,
-          trailing = if (state.isBn) "অফলাইন" else "Offline",
+          trailing = "",
           showDivider = false,
           onClick = { onNavigate(SecondaryScreen.ABOUT) },
         )

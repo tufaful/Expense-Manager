@@ -83,6 +83,28 @@ data class MainUiState(
   val accountMap: Map<String, AccountEntity> get() = accounts.associateBy { it.id }
   val categoryMap: Map<String, CategoryEntity> get() = categories.associateBy { it.id }
   val splitsByTxId: Map<String, List<TransactionSplitEntity>> get() = transactionSplits.groupBy { it.transactionId }
+
+  val effectiveDefaultAccountId: String?
+    get() = resolveEntryAccountId(preferredAccountId = null)
+
+  fun resolveEntryAccountId(preferredAccountId: String? = null): String? {
+    return resolveAccountForEntry(
+      preferredAccountId = preferredAccountId,
+      activeAccountIds = accounts.filter { it.isActive }.map { it.id },
+      defaultAccountId = settings.defaultAccountId,
+    )
+  }
+}
+
+fun resolveAccountForEntry(
+  preferredAccountId: String?,
+  activeAccountIds: List<String>,
+  defaultAccountId: String?,
+): String? {
+  val activeSet = activeAccountIds.toSet()
+  if (preferredAccountId != null && preferredAccountId in activeSet) return preferredAccountId
+  if (defaultAccountId != null && defaultAccountId in activeSet) return defaultAccountId
+  return activeAccountIds.firstOrNull()
 }
 
 private data class CoreBundle(
@@ -646,8 +668,31 @@ class MainViewModel(
     showToast(if (uiState.value.isBn) "অ্যাকাউন্ট সংরক্ষিত" else "Account saved")
   }
 
+  fun setDefaultAccount(accountId: String?) = viewModelScope.launch {
+    val res = repository.setDefaultAccount(accountId)
+    if (res.isSuccess) {
+      val msg = if (accountId == null) {
+        if (uiState.value.isBn) "ডিফল্ট অ্যাকাউন্ট সরানো হয়েছে" else "Default account cleared"
+      } else {
+        val name = uiState.value.accountMap[accountId]?.name.orEmpty()
+        if (uiState.value.isBn) "$name ডিফল্ট অ্যাকাউন্ট হিসেবে সেট হয়েছে" else "$name set as default account"
+      }
+      showToast(msg)
+    } else {
+      showToast(res.exceptionOrNull()?.message ?: "Error")
+    }
+  }
+
+  fun reorderAccounts(orderedActiveIds: List<String>) = viewModelScope.launch {
+    repository.reorderAccounts(orderedActiveIds)
+    refreshWidgets()
+  }
+
   fun archiveOrDeleteAccount(id: String) = viewModelScope.launch {
     val res = repository.archiveOrDeleteAccount(id)
+    if (dashboardAccountId.value == id) {
+      dashboardAccountId.value = null
+    }
     refreshWidgets()
     showToast(when (res.getOrNull()) {
       "ARCHIVED" -> if (uiState.value.isBn) "লেনদেন থাকায় আর্কাইভ করা হয়েছে" else "Archived (contains transactions)"

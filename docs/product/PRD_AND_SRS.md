@@ -4,7 +4,7 @@ This guide gives you a clear tour of every screen and capability inside **Expens
 
 ## Design & Privacy Experience
 - **Platform:** Native Android app (Kotlin, Jetpack Compose, Material Design 3, Room SQLite; supports Android 7.0+ / `minSdk = 24`, `targetSdk = 37`).
-- **Look & Feel:** Classic iOS Light (`#007AFF` accent, `#F2F2F7` / `#FFFFFF` grouped cards) and Pure OLED Dark (`#0A84FF` accent, `#000000` / `#1C1C1E`), adapting smoothly with a bottom `NavigationBar` on phones and a side `NavigationRail` on tablets/foldables.
+- **Look & Feel:** Authentic Android Material 3 Light (`#0B57D0` accent, `#F6F8FC` / `#FFFFFF` tonal surfaces) and Dark (`#A8C7FA` accent, `#0F131A` / `#161B24`), adapting smoothly with a bottom `NavigationBar` on phones and a side `NavigationRail` on tablets/foldables.
 - **Your Privacy First:** 100% offline with zero `INTERNET` permission, zero ads, and seamless **English / বাংলা** switching (including optional Bengali numerals `১২৩`).
 
 ---

@@ -35,7 +35,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     BackupHistoryEntity::class,
     AuditLogEntity::class,
   ],
-  version = 3,
+  version = 4,
   exportSchema = false,
 )
 abstract class ExpenseDatabase : RoomDatabase() {
@@ -49,7 +49,7 @@ abstract class ExpenseDatabase : RoomDatabase() {
 
   companion object {
     const val DB_NAME = "expense_manager_v1.db"
-    const val SCHEMA_VERSION = 3
+    const val SCHEMA_VERSION = 4
 
     val MIGRATION_1_2 = object : Migration(1, 2) {
       override fun migrate(db: SupportSQLiteDatabase) {
@@ -179,6 +179,13 @@ abstract class ExpenseDatabase : RoomDatabase() {
       }
     }
 
+    val MIGRATION_3_4 = object : Migration(3, 4) {
+      override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE app_settings ADD COLUMN default_account_id TEXT")
+        db.execSQL("ALTER TABLE accounts ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0")
+      }
+    }
+
     @Volatile private var instance: ExpenseDatabase? = null
 
     fun getInstance(context: Context): ExpenseDatabase {
@@ -188,7 +195,7 @@ abstract class ExpenseDatabase : RoomDatabase() {
           ExpenseDatabase::class.java,
           DB_NAME,
         )
-          .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+          .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
           .addCallback(object : Callback() {
             override fun onOpen(db: SupportSQLiteDatabase) {
               super.onOpen(db)

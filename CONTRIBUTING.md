@@ -17,7 +17,7 @@ Thank you for wanting to help improve **Expense Manager**! Because people rely o
    - If you change `ExpenseDatabase`, increment `SCHEMA_VERSION` and add a safe, deterministic `Migration` so existing users never lose records.
    - Keep `.emzip` and `.embackup` restore compatibility intact in `BackupExportManager`.
 4. **Build Accessible, Bilingual UI**
-   - Follow the Classic iOS Light and Pure OLED Dark semantic tokens in `FinanceTheme.colors` (avoid hardcoded hex colors in composables).
+   - Follow the Material 3 Light and Dark semantic tokens in `MaterialTheme.colorScheme` and `FinanceTheme.colors` (avoid hardcoded hex colors in composables).
    - Add every user-facing string to both `EnStrings` and `BnStrings` in `AppStrings.kt`.
    - Give interactive controls at least `48.dp` touch targets, meaningful `contentDescription` labels, and `testTag` modifiers on primary actions.
 

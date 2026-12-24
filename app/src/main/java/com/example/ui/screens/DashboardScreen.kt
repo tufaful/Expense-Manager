@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -81,55 +80,49 @@ fun DashboardScreen(
       .fillMaxSize()
       .background(MaterialTheme.colorScheme.background),
   ) {
-    // Classic iOS Large Title Bar + Circular Action Pills
+    // Clean Material 3 Top App Header (calm, low clutter)
     IosLargeTitleHeader(
       title = selectedAccount?.name ?: strings.appName,
-      subtitle = if (state.isBn) "অফলাইন ব্যক্তিগত হিসাব • ${displayCurrency.code}" else "100% Offline • ${displayCurrency.code}",
+      subtitle = displayCurrency.code,
       trailing = {
-        IosTopCircleAction(
-          icon = Icons.Rounded.Mic,
-          contentDescription = strings.voiceEntry,
-          onClick = onOpenVoice,
-          testTag = "dash_voice_button",
-        )
-        Spacer(Modifier.width(6.dp))
-        IosTopCircleAction(
-          icon = Icons.Rounded.DocumentScanner,
-          contentDescription = strings.scanReceipt,
-          onClick = onOpenReceipt,
-          testTag = "dash_receipt_button",
-        )
-        Spacer(Modifier.width(6.dp))
-        IosTopCircleAction(
-          icon = if (masked) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-          contentDescription = if (masked) strings.showBalance else strings.hideBalance,
+        IconButton(
           onClick = onToggleHideBalance,
-          testTag = "toggle_balance_visibility",
-        )
-        Spacer(Modifier.width(6.dp))
-        IosTopCircleAction(
-          icon = Icons.Rounded.Search,
-          contentDescription = strings.search,
+          modifier = Modifier.testTag("toggle_balance_visibility"),
+        ) {
+          Icon(
+            imageVector = if (masked) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+            contentDescription = if (masked) strings.showBalance else strings.hideBalance,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+        IconButton(
           onClick = onGoToLedger,
-          testTag = "dash_search_button",
-        )
+          modifier = Modifier.testTag("dash_search_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.Search,
+            contentDescription = strings.search,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
       },
     )
 
-    // Account Switcher: iOS Segmented Control when <= 3 accounts, sleek pills when more
+    // Account Switcher: "All" first on the left (default), followed by ordered active accounts (newest -> oldest or custom)
     if (activeAccounts.size <= 2) {
-      val segLabels = activeAccounts.map { it.name } + strings.all
+      val segLabels = listOf(strings.all) + activeAccounts.map { it.name }
       val selectedIdx = if (state.dashboardAccountId == null) {
-        activeAccounts.size
+        0
       } else {
-        activeAccounts.indexOfFirst { it.id == state.dashboardAccountId }.coerceAtLeast(0)
+        val found = activeAccounts.indexOfFirst { it.id == state.dashboardAccountId }
+        if (found >= 0) found + 1 else 0
       }
       IosSegmentedControl(
         items = segLabels,
         selectedIndex = selectedIdx,
         onSelect = { idx ->
-          if (idx == activeAccounts.size) onSelectAccount(null)
-          else onSelectAccount(activeAccounts[idx].id)
+          if (idx == 0) onSelectAccount(null)
+          else onSelectAccount(activeAccounts[idx - 1].id)
         },
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
         testTagPrefix = "dash_seg",
@@ -139,6 +132,15 @@ fun DashboardScreen(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
+        item(key = "__all__") {
+          FilterChip(
+            selected = state.dashboardAccountId == null,
+            onClick = { onSelectAccount(null) },
+            label = { Text(strings.all, maxLines = 1) },
+            shape = RoundedCornerShape(50),
+            modifier = Modifier.heightIn(min = 48.dp).testTag("dash_tab_all"),
+          )
+        }
         items(activeAccounts, key = { it.id }) { acc ->
           val sel = state.dashboardAccountId == acc.id
           FilterChip(
@@ -149,104 +151,219 @@ fun DashboardScreen(
             modifier = Modifier.heightIn(min = 48.dp).testTag("dash_tab_${acc.id}"),
           )
         }
-        item {
-          FilterChip(
-            selected = state.dashboardAccountId == null,
-            onClick = { onSelectAccount(null) },
-            label = { Text(strings.all, maxLines = 1) },
-            shape = RoundedCornerShape(50),
-            modifier = Modifier.heightIn(min = 48.dp).testTag("dash_tab_all"),
-          )
-        }
       }
     }
 
     LazyColumn(
       modifier = Modifier.fillMaxSize(),
-      contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
-      verticalArrangement = Arrangement.spacedBy(12.dp),
+      contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 96.dp),
+      verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-      // Top iOS Action Row: SUMMARY | BUDGET | ACTIVITY
+      // M3 Hero Balance Card (primary focal point)
       item {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          IosQuickActionTile(
-            label = strings.summary,
-            icon = Icons.Rounded.BarChart,
-            tint = MaterialTheme.colorScheme.primary,
-            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-            contentColor = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.weight(1f).testTag("dash_btn_summary"),
-            onClick = onGoToReports,
+        Surface(
+          shape = RoundedCornerShape(24.dp),
+          color = MaterialTheme.colorScheme.primaryContainer,
+          contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column(modifier = Modifier.fillMaxWidth()) {
+            // Current Balance (clickable drill-down)
+            Column(
+              modifier = Modifier
+                .fillMaxWidth()
+                .clickable {
+                  onOpenMetricDrillDown(
+                    MetricDrillDownSpec(
+                      metric = DashboardMetricType.BALANCE,
+                      period = ReportPeriod.ALL,
+                      accountId = state.dashboardAccountId,
+                      includeOpeningBalance = true,
+                    ),
+                  )
+                }
+                .padding(horizontal = 20.dp, vertical = 18.dp)
+                .testTag("dash_metric_current_balance"),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Text(
+                  text = strings.currentBalance,
+                  style = MaterialTheme.typography.labelLarge,
+                  color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                )
+                Icon(
+                  imageVector = Icons.Rounded.ChevronRight,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.65f),
+                  modifier = Modifier.size(20.dp),
+                )
+              }
+              Spacer(Modifier.height(6.dp))
+              Text(
+                text = formatMoney(summary.currentBalanceMinor, displayCurrency, masked = masked, useBnDigits = useBnDigits),
+                style = MaterialTheme.typography.displaySmall.copy(
+                  fontFeatureSettings = "tnum",
+                ),
+                color = if (summary.currentBalanceMinor < 0) colors.expense else MaterialTheme.colorScheme.onPrimaryContainer,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+
+            HorizontalDivider(
+              thickness = 0.5.dp,
+              color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.14f),
+              modifier = Modifier.padding(horizontal = 20.dp),
+            )
+
+            // This Month Net Balance (clickable drill-down)
+            Row(
+              modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clickable {
+                  onOpenMetricDrillDown(
+                    MetricDrillDownSpec(
+                      metric = DashboardMetricType.BALANCE,
+                      period = ReportPeriod.MONTH,
+                      accountId = state.dashboardAccountId,
+                      includeOpeningBalance = false,
+                    ),
+                  )
+                }
+                .padding(horizontal = 20.dp, vertical = 12.dp)
+                .testTag("dash_metric_month_balance"),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text(
+                text = strings.thisMonthBalance,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+              )
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                  text = formatMoney(summary.thisMonthBalanceMinor, displayCurrency, masked = masked, useBnDigits = useBnDigits),
+                  style = MaterialTheme.typography.titleMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    fontFeatureSettings = "tnum",
+                  ),
+                  color = MaterialTheme.colorScheme.onPrimaryContainer,
+                  maxLines = 1,
+                )
+                Spacer(Modifier.width(2.dp))
+                Icon(
+                  imageVector = Icons.Rounded.ChevronRight,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.6f),
+                  modifier = Modifier.size(18.dp),
+                )
+              }
+            }
+          }
+        }
+      }
+
+      // Primary Quick Entry Tonal Pills (clean, restrained)
+      item {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          TonalEntryButton(
+            label = strings.income,
+            icon = Icons.Rounded.ArrowDownward,
+            containerColor = colors.incomeContainer,
+            contentColor = colors.income,
+            modifier = Modifier.weight(1f).testTag("quick_add_income"),
+            onClick = { onQuickAction(TransactionType.INCOME) },
           )
-          IosQuickActionTile(
-            label = strings.tabBudgets,
-            icon = Icons.Rounded.TrackChanges,
-            tint = colors.savings,
-            containerColor = colors.savingsContainer.copy(alpha = 0.8f),
-            contentColor = colors.savings,
-            modifier = Modifier.weight(1f).testTag("dash_btn_budget"),
-            onClick = { onGoToPlan(0) },
+          TonalEntryButton(
+            label = strings.expense,
+            icon = Icons.Rounded.ArrowUpward,
+            containerColor = colors.expenseContainer,
+            contentColor = colors.expense,
+            modifier = Modifier.weight(1f).testTag("quick_add_expense"),
+            onClick = { onQuickAction(TransactionType.EXPENSE) },
           )
-          IosQuickActionTile(
-            label = strings.activity,
-            icon = Icons.Rounded.FormatListBulleted,
-            tint = MaterialTheme.colorScheme.onSurface,
-            containerColor = MaterialTheme.colorScheme.surface,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            borderColor = colors.separator.copy(alpha = 0.55f),
-            modifier = Modifier.weight(1f).testTag("dash_btn_activity"),
-            onClick = onGoToLedger,
+          TonalEntryButton(
+            label = strings.transfer,
+            icon = Icons.Rounded.SwapHoriz,
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.weight(1f).testTag("quick_add_transfer"),
+            onClick = { onQuickAction(TransactionType.TRANSFER) },
           )
         }
       }
 
-      // Balance Summary Inset Grouped Card
+      // Calm Monochrome Shortcut Strip (replaces 6 noisy rainbow tiles)
       item {
-        IosGroupedSection(header = if (state.isBn) "ব্যালেন্স" else "Balance") {
-          SummaryMetricRow(
-            label = strings.currentBalance,
-            value = formatMoney(summary.currentBalanceMinor, displayCurrency, masked = masked, useBnDigits = useBnDigits),
-            valueColor = if (summary.currentBalanceMinor < 0) colors.expense else colors.income,
-            isBold = true,
-            testTag = "dash_metric_current_balance",
-            onClick = {
-              onOpenMetricDrillDown(
-                MetricDrillDownSpec(
-                  metric = DashboardMetricType.BALANCE,
-                  period = ReportPeriod.ALL,
-                  accountId = state.dashboardAccountId,
-                  includeOpeningBalance = true,
-                ),
-              )
-            },
-          )
-          IosHairlineDivider(insetStart = 14.dp)
-          SummaryMetricRow(
-            label = strings.thisMonthBalance,
-            value = formatMoney(summary.thisMonthBalanceMinor, displayCurrency, masked = masked, useBnDigits = useBnDigits),
-            valueColor = if (summary.thisMonthBalanceMinor < 0) colors.expense else colors.income,
-            testTag = "dash_metric_month_balance",
-            onClick = {
-              onOpenMetricDrillDown(
-                MetricDrillDownSpec(
-                  metric = DashboardMetricType.BALANCE,
-                  period = ReportPeriod.MONTH,
-                  accountId = state.dashboardAccountId,
-                  includeOpeningBalance = false,
-                ),
-              )
-            },
-          )
+        LazyRow(
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          item {
+            CompactToolShortcut(
+              label = strings.voiceEntry,
+              icon = Icons.Rounded.Mic,
+              testTag = "dash_voice_button",
+              onClick = onOpenVoice,
+            )
+          }
+          item {
+            CompactToolShortcut(
+              label = strings.scanReceipt,
+              icon = Icons.Rounded.DocumentScanner,
+              testTag = "dash_receipt_button",
+              onClick = onOpenReceipt,
+            )
+          }
+          item {
+            CompactToolShortcut(
+              label = strings.tabBudgets,
+              icon = Icons.Rounded.TrackChanges,
+              testTag = "dash_btn_budget",
+              onClick = { onGoToPlan(0) },
+            )
+          }
+          item {
+            CompactToolShortcut(
+              label = strings.tabRecurring,
+              icon = Icons.Rounded.Repeat,
+              testTag = "dash_btn_recurring",
+              onClick = { onGoToPlan(3) },
+            )
+          }
+          item {
+            CompactToolShortcut(
+              label = strings.tabCalendar,
+              icon = Icons.Rounded.CalendarMonth,
+              testTag = "dash_btn_calendar",
+              onClick = { onGoToPlan(4) },
+            )
+          }
+          item {
+            CompactToolShortcut(
+              label = strings.summary,
+              icon = Icons.Rounded.BarChart,
+              testTag = "dash_btn_summary",
+              onClick = onGoToReports,
+            )
+          }
         }
       }
 
-      // Income Summary Inset Grouped Card
+      // Income Breakdown (all 3 rows interactive)
       item {
         IosGroupedSection(header = strings.income) {
           SummaryMetricRow(
             label = strings.thisWeekIncome,
             value = formatMoney(summary.thisWeekIncomeMinor, displayCurrency, masked = masked, useBnDigits = useBnDigits),
-            valueColor = colors.income,
+            valueColor = if (summary.thisWeekIncomeMinor == 0L) MaterialTheme.colorScheme.onSurfaceVariant else colors.income,
             testTag = "dash_metric_week_income",
             onClick = {
               onOpenMetricDrillDown(
@@ -258,11 +375,11 @@ fun DashboardScreen(
               )
             },
           )
-          IosHairlineDivider(insetStart = 14.dp)
+          IosHairlineDivider(insetStart = 16.dp)
           SummaryMetricRow(
             label = strings.thisMonthIncome,
             value = formatMoney(summary.thisMonthIncomeMinor, displayCurrency, masked = masked, useBnDigits = useBnDigits),
-            valueColor = colors.income,
+            valueColor = if (summary.thisMonthIncomeMinor == 0L) MaterialTheme.colorScheme.onSurfaceVariant else colors.income,
             testTag = "dash_metric_month_income",
             onClick = {
               onOpenMetricDrillDown(
@@ -274,11 +391,11 @@ fun DashboardScreen(
               )
             },
           )
-          IosHairlineDivider(insetStart = 14.dp)
+          IosHairlineDivider(insetStart = 16.dp)
           SummaryMetricRow(
             label = strings.ytdIncome,
             value = formatMoney(summary.ytdIncomeMinor, displayCurrency, masked = masked, useBnDigits = useBnDigits),
-            valueColor = colors.income,
+            valueColor = if (summary.ytdIncomeMinor == 0L) MaterialTheme.colorScheme.onSurfaceVariant else colors.income,
             isBold = true,
             testTag = "dash_metric_ytd_income",
             onClick = {
@@ -294,46 +411,13 @@ fun DashboardScreen(
         }
       }
 
-      // Quick Entry Action Row: RECURRING | + INCOME | + EXPENSE
-      item {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          IosQuickActionTile(
-            label = strings.tabRecurring,
-            icon = Icons.Rounded.Repeat,
-            tint = colors.warning,
-            containerColor = colors.warningContainer,
-            contentColor = colors.warning,
-            modifier = Modifier.weight(1f).testTag("dash_btn_recurring"),
-            onClick = { onGoToPlan(3) },
-          )
-          IosQuickActionTile(
-            label = "+ ${strings.income}",
-            icon = Icons.Rounded.Add,
-            tint = Color.White,
-            containerColor = colors.income,
-            contentColor = Color.White,
-            modifier = Modifier.weight(1f).testTag("quick_add_income"),
-            onClick = { onQuickAction(TransactionType.INCOME) },
-          )
-          IosQuickActionTile(
-            label = "+ ${strings.expense}",
-            icon = Icons.Rounded.Add,
-            tint = Color.White,
-            containerColor = colors.expense,
-            contentColor = Color.White,
-            modifier = Modifier.weight(1f).testTag("quick_add_expense"),
-            onClick = { onQuickAction(TransactionType.EXPENSE) },
-          )
-        }
-      }
-
-      // Expense Summary Inset Grouped Card
+      // Expense Breakdown (all 4 rows interactive)
       item {
         IosGroupedSection(header = strings.expense) {
           SummaryMetricRow(
             label = strings.todayExpense,
             value = formatMoney(summary.todayExpenseMinor, displayCurrency, masked = masked, useBnDigits = useBnDigits),
-            valueColor = colors.expense,
+            valueColor = if (summary.todayExpenseMinor == 0L) MaterialTheme.colorScheme.onSurfaceVariant else colors.expense,
             testTag = "dash_metric_today_expense",
             onClick = {
               onOpenMetricDrillDown(
@@ -345,11 +429,11 @@ fun DashboardScreen(
               )
             },
           )
-          IosHairlineDivider(insetStart = 14.dp)
+          IosHairlineDivider(insetStart = 16.dp)
           SummaryMetricRow(
             label = strings.thisWeekExpense,
             value = formatMoney(summary.thisWeekExpenseMinor, displayCurrency, masked = masked, useBnDigits = useBnDigits),
-            valueColor = colors.expense,
+            valueColor = if (summary.thisWeekExpenseMinor == 0L) MaterialTheme.colorScheme.onSurfaceVariant else colors.expense,
             testTag = "dash_metric_week_expense",
             onClick = {
               onOpenMetricDrillDown(
@@ -361,11 +445,11 @@ fun DashboardScreen(
               )
             },
           )
-          IosHairlineDivider(insetStart = 14.dp)
+          IosHairlineDivider(insetStart = 16.dp)
           SummaryMetricRow(
             label = strings.thisMonthExpense,
             value = formatMoney(summary.thisMonthExpenseMinor, displayCurrency, masked = masked, useBnDigits = useBnDigits),
-            valueColor = colors.expense,
+            valueColor = if (summary.thisMonthExpenseMinor == 0L) MaterialTheme.colorScheme.onSurfaceVariant else colors.expense,
             testTag = "dash_metric_month_expense",
             onClick = {
               onOpenMetricDrillDown(
@@ -377,11 +461,11 @@ fun DashboardScreen(
               )
             },
           )
-          IosHairlineDivider(insetStart = 14.dp)
+          IosHairlineDivider(insetStart = 16.dp)
           SummaryMetricRow(
             label = strings.ytdExpense,
             value = formatMoney(summary.ytdExpenseMinor, displayCurrency, masked = masked, useBnDigits = useBnDigits),
-            valueColor = colors.expense,
+            valueColor = if (summary.ytdExpenseMinor == 0L) MaterialTheme.colorScheme.onSurfaceVariant else colors.expense,
             isBold = true,
             testTag = "dash_metric_ytd_expense",
             onClick = {
@@ -397,72 +481,41 @@ fun DashboardScreen(
         }
       }
 
-      // Bottom Shortcut Row: CALENDAR | CHART | TRANSFER
-      item {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          IosQuickActionTile(
-            label = strings.tabCalendar,
-            icon = Icons.Rounded.CalendarMonth,
-            tint = MaterialTheme.colorScheme.onSurface,
-            containerColor = MaterialTheme.colorScheme.surface,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            borderColor = colors.separator.copy(alpha = 0.55f),
-            modifier = Modifier.weight(1f).testTag("dash_btn_calendar"),
-            onClick = { onGoToPlan(4) },
-          )
-          IosQuickActionTile(
-            label = strings.chart,
-            icon = Icons.Rounded.PieChart,
-            tint = MaterialTheme.colorScheme.onSurface,
-            containerColor = MaterialTheme.colorScheme.surface,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            borderColor = colors.separator.copy(alpha = 0.55f),
-            modifier = Modifier.weight(1f).testTag("dash_btn_chart"),
-            onClick = onGoToReports,
-          )
-          IosQuickActionTile(
-            label = strings.transfer,
-            icon = Icons.Rounded.SwapHoriz,
-            tint = Color.White,
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = Color.White,
-            modifier = Modifier.weight(1f).testTag("quick_add_transfer"),
-            onClick = { onQuickAction(TransactionType.TRANSFER) },
-          )
-        }
-      }
-
       // Optional empty account prompt
       if (activeAccounts.isEmpty()) {
         item {
-          MiuiCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(14.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-              Text(strings.createAccountFirst, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+          MiuiCard(modifier = Modifier.fillMaxWidth()) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Text(strings.createAccountFirst, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
               TextButton(onClick = onGoToAccounts) { Text(strings.add) }
             }
           }
         }
       }
 
-      // Recent Activity Preview
+      // Recent Transactions
       if (recentScoped.isNotEmpty()) {
         item {
           Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Text(
-              strings.recentTransactions.uppercase(),
-              style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-              "${strings.viewAll} ›",
-              style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+              strings.recentTransactions,
+              style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
               color = MaterialTheme.colorScheme.primary,
-              modifier = Modifier.clickable(onClick = onGoToLedger).padding(6.dp),
             )
+            TextButton(
+              onClick = onGoToLedger,
+              modifier = Modifier.heightIn(min = 48.dp).testTag("dash_btn_activity"),
+            ) {
+              Text(strings.viewAll)
+            }
           }
         }
         items(recentScoped, key = { it.id }) { tx ->
@@ -485,49 +538,19 @@ fun DashboardScreen(
 }
 
 @Composable
-private fun IosTopCircleAction(
-  icon: ImageVector,
-  contentDescription: String,
-  onClick: () -> Unit,
-  testTag: String,
-) {
-  IconButton(
-    onClick = onClick,
-    modifier = Modifier.testTag(testTag),
-  ) {
-    Box(
-      modifier = Modifier
-        .size(34.dp)
-        .clip(CircleShape)
-        .background(FinanceTheme.colors.fillSecondary),
-      contentAlignment = Alignment.Center,
-    ) {
-      Icon(
-        imageVector = icon,
-        contentDescription = contentDescription,
-        tint = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.size(18.dp),
-      )
-    }
-  }
-}
-
-@Composable
-private fun IosQuickActionTile(
+private fun TonalEntryButton(
   label: String,
   icon: ImageVector,
-  tint: Color,
   containerColor: Color,
   contentColor: Color,
   modifier: Modifier = Modifier,
-  borderColor: Color? = null,
   onClick: () -> Unit,
 ) {
   Surface(
     onClick = onClick,
-    shape = RoundedCornerShape(12.dp),
+    shape = RoundedCornerShape(16.dp),
     color = containerColor,
-    border = borderColor?.let { BorderStroke(0.6.dp, it) },
+    contentColor = contentColor,
     modifier = modifier.heightIn(min = 48.dp),
   ) {
     Row(
@@ -535,14 +558,43 @@ private fun IosQuickActionTile(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.Center,
     ) {
-      Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
-      Spacer(Modifier.width(4.dp))
+      Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
+      Spacer(Modifier.width(5.dp))
       Text(
-        label,
-        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-        color = contentColor,
+        text = label,
+        style = MaterialTheme.typography.labelLarge,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
+      )
+    }
+  }
+}
+
+@Composable
+private fun CompactToolShortcut(
+  label: String,
+  icon: ImageVector,
+  testTag: String,
+  onClick: () -> Unit,
+) {
+  Surface(
+    onClick = onClick,
+    shape = RoundedCornerShape(50),
+    color = MaterialTheme.colorScheme.surfaceContainer,
+    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    modifier = Modifier.heightIn(min = 48.dp).testTag(testTag),
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+      Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+      Text(
+        text = label,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
       )
     }
   }
@@ -560,19 +612,19 @@ private fun SummaryMetricRow(
   Row(
     modifier = Modifier
       .fillMaxWidth()
-      .heightIn(min = 48.dp)
+      .heightIn(min = 52.dp)
       .clickable(onClick = onClick)
-      .padding(start = 14.dp, end = 10.dp, top = 12.dp, bottom = 12.dp)
+      .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 12.dp)
       .testTag(testTag),
     horizontalArrangement = Arrangement.SpaceBetween,
     verticalAlignment = Alignment.CenterVertically,
   ) {
     Text(
       label,
-      style = MaterialTheme.typography.bodyMedium.copy(
-        fontWeight = if (isBold) FontWeight.SemiBold else FontWeight.Normal,
+      style = MaterialTheme.typography.bodyLarge.copy(
+        fontWeight = if (isBold) FontWeight.Medium else FontWeight.Normal,
       ),
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
+      color = MaterialTheme.colorScheme.onSurface,
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
       modifier = Modifier.weight(1f, fill = false),
@@ -582,7 +634,7 @@ private fun SummaryMetricRow(
       Text(
         value,
         style = MaterialTheme.typography.bodyLarge.copy(
-          fontWeight = if (isBold) FontWeight.Bold else FontWeight.SemiBold,
+          fontWeight = if (isBold) FontWeight.SemiBold else FontWeight.Medium,
           fontFeatureSettings = "tnum",
         ),
         color = valueColor,

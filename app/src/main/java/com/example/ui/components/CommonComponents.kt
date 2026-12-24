@@ -127,9 +127,9 @@ fun IosSquircleIcon(
   backgroundColor: Color,
   modifier: Modifier = Modifier,
   iconTint: Color = Color.White,
-  boxSize: Dp = 30.dp,
-  iconSize: Dp = 18.dp,
-  cornerRadius: Dp = 8.dp,
+  boxSize: Dp = 36.dp,
+  iconSize: Dp = 20.dp,
+  cornerRadius: Dp = 12.dp,
 ) {
   Box(
     modifier = modifier
@@ -157,14 +157,15 @@ fun IosLargeTitleHeader(
   Row(
     modifier = modifier
       .fillMaxWidth()
-      .padding(horizontal = 16.dp, vertical = 10.dp),
+      .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
     horizontalArrangement = Arrangement.SpaceBetween,
     verticalAlignment = Alignment.CenterVertically,
   ) {
     Column(modifier = Modifier.weight(1f)) {
       Text(
         text = title,
-        style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
+        style = MaterialTheme.typography.headlineMedium,
+        color = MaterialTheme.colorScheme.onBackground,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
@@ -172,7 +173,7 @@ fun IosLargeTitleHeader(
         Spacer(Modifier.height(2.dp))
         Text(
           text = subtitle,
-          style = MaterialTheme.typography.labelMedium,
+          style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
@@ -194,30 +195,29 @@ fun IosSegmentedControl(
 ) {
   if (items.isEmpty()) return
   val safeIndex = selectedIndex.coerceIn(0, items.lastIndex)
-  val thumbBg = if (FinanceTheme.colors.isDark) Color(0xFF3A3A3C) else Color.White
-  val trackBg = FinanceTheme.colors.fillSecondary
+  val thumbBg = MaterialTheme.colorScheme.secondaryContainer
+  val trackBg = MaterialTheme.colorScheme.surfaceContainer
 
   BoxWithConstraints(
     modifier = modifier
       .fillMaxWidth()
-      .clip(RoundedCornerShape(11.dp))
+      .clip(RoundedCornerShape(50))
       .background(trackBg)
-      .padding(3.dp),
+      .padding(4.dp),
   ) {
     val segWidth = maxWidth / items.size
     val thumbOffset by animateDpAsState(
       targetValue = segWidth * safeIndex,
       animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioNoBouncy),
-      label = "ios_seg_offset",
+      label = "m3_seg_offset",
     )
 
     Box(
       modifier = Modifier
         .offset(x = thumbOffset)
         .width(segWidth)
-        .height(42.dp)
-        .shadow(elevation = if (FinanceTheme.colors.isDark) 0.dp else 1.5.dp, shape = RoundedCornerShape(8.dp))
-        .clip(RoundedCornerShape(8.dp))
+        .height(40.dp)
+        .clip(RoundedCornerShape(50))
         .background(thumbBg),
     )
 
@@ -226,15 +226,15 @@ fun IosSegmentedControl(
         val selected = idx == safeIndex
         val badge = badgeCounts.getOrNull(idx) ?: 0
         val txtColor by animateColorAsState(
-          targetValue = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-          label = "ios_seg_color",
+          targetValue = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+          label = "m3_seg_color",
         )
         Box(
           modifier = Modifier
             .weight(1f)
             .minimumInteractiveComponentSize()
-            .height(42.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .height(40.dp)
+            .clip(RoundedCornerShape(50))
             .clickable { onSelect(idx) }
             .testTag("${testTagPrefix}_$idx"),
           contentAlignment = Alignment.Center,
@@ -242,12 +242,12 @@ fun IosSegmentedControl(
           Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
-            modifier = Modifier.padding(horizontal = 4.dp),
+            modifier = Modifier.padding(horizontal = 6.dp),
           ) {
             Text(
               text = label,
-              style = MaterialTheme.typography.labelMedium.copy(
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+              style = MaterialTheme.typography.labelLarge.copy(
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
               ),
               color = txtColor,
               maxLines = 1,
@@ -286,16 +286,16 @@ fun IosGroupedSection(
   Column(modifier = modifier.fillMaxWidth()) {
     if (!header.isNullOrBlank()) {
       Text(
-        text = header.uppercase(),
-        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
+        text = header,
+        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
       )
     }
     Surface(
-      shape = RoundedCornerShape(14.dp),
+      shape = RoundedCornerShape(20.dp),
       color = MaterialTheme.colorScheme.surface,
-      border = if (FinanceTheme.colors.isDark) null else BorderStroke(0.5.dp, FinanceTheme.colors.separator.copy(alpha = 0.45f)),
+      border = if (FinanceTheme.colors.isDark) null else BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
       modifier = Modifier.fillMaxWidth(),
     ) {
       Column(modifier = Modifier.fillMaxWidth(), content = content)
@@ -303,7 +303,7 @@ fun IosGroupedSection(
     if (!footer.isNullOrBlank()) {
       Text(
         text = footer,
-        style = MaterialTheme.typography.labelSmall,
+        style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp),
       )
@@ -319,22 +319,40 @@ fun IosNavigationRow(
   trailing: String = "",
   showDivider: Boolean = true,
   modifier: Modifier = Modifier,
+  iconTint: Color = MaterialTheme.colorScheme.onSecondaryContainer,
+  useTonalIcon: Boolean = false,
   onClick: () -> Unit,
 ) {
+  val resolvedBg = if (useTonalIcon) iconBgColor else MaterialTheme.colorScheme.surfaceContainerHigh
+  val resolvedTint = if (useTonalIcon) iconTint else MaterialTheme.colorScheme.onSurfaceVariant
   Column(modifier = modifier.fillMaxWidth()) {
     Row(
       modifier = Modifier
         .fillMaxWidth()
-        .heightIn(min = 52.dp)
+        .heightIn(min = 58.dp)
         .clickable(onClick = onClick)
-        .padding(horizontal = 14.dp, vertical = 10.dp),
+        .padding(horizontal = 16.dp, vertical = 12.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      IosSquircleIcon(icon = icon, backgroundColor = iconBgColor)
-      Spacer(Modifier.width(12.dp))
+      Box(
+        modifier = Modifier
+          .size(38.dp)
+          .clip(CircleShape)
+          .background(resolvedBg),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(
+          imageVector = icon,
+          contentDescription = null,
+          tint = resolvedTint,
+          modifier = Modifier.size(20.dp),
+        )
+      }
+      Spacer(Modifier.width(14.dp))
       Text(
         text = title,
-        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Normal),
+        style = MaterialTheme.typography.bodyLarge,
+        color = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.weight(1f),
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
@@ -358,28 +376,28 @@ fun IosNavigationRow(
       )
     }
     if (showDivider) {
-      IosHairlineDivider(insetStart = 56.dp)
+      IosHairlineDivider(insetStart = 68.dp)
     }
   }
 }
 
 /**
- * Inset iOS Grouped Card (maintains legacy name for seamless compatibility across screens).
+ * Material 3 tonal surface card (maintains legacy name for seamless compatibility across screens).
  */
 @Composable
 fun MiuiCard(
   modifier: Modifier = Modifier,
   onClick: (() -> Unit)? = null,
   containerColor: Color = MaterialTheme.colorScheme.surface,
-  contentPadding: PaddingValues = PaddingValues(14.dp),
+  contentPadding: PaddingValues = PaddingValues(16.dp),
   content: @Composable ColumnScope.() -> Unit,
 ) {
-  val border = if (FinanceTheme.colors.isDark) null else BorderStroke(0.5.dp, FinanceTheme.colors.separator.copy(alpha = 0.45f))
+  val border = if (FinanceTheme.colors.isDark) null else BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
   if (onClick != null) {
     Surface(
       onClick = onClick,
       modifier = modifier,
-      shape = RoundedCornerShape(14.dp),
+      shape = RoundedCornerShape(20.dp),
       color = containerColor,
       border = border,
     ) {
@@ -388,7 +406,7 @@ fun MiuiCard(
   } else {
     Surface(
       modifier = modifier,
-      shape = RoundedCornerShape(14.dp),
+      shape = RoundedCornerShape(20.dp),
       color = containerColor,
       border = border,
     ) {
@@ -493,20 +511,20 @@ fun TransactionRow(
   Surface(
     onClick = onClick,
     modifier = modifier.fillMaxWidth(),
-    shape = RoundedCornerShape(14.dp),
+    shape = RoundedCornerShape(16.dp),
     color = MaterialTheme.colorScheme.surface,
-    border = if (colors.isDark) null else BorderStroke(0.5.dp, colors.separator.copy(alpha = 0.45f)),
+    border = if (colors.isDark) null else BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
   ) {
     Row(
       modifier = Modifier
         .fillMaxWidth()
-        .padding(horizontal = 12.dp, vertical = 11.dp),
+        .padding(horizontal = 14.dp, vertical = 12.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
       Box(
         modifier = Modifier
           .size(40.dp)
-          .clip(RoundedCornerShape(11.dp))
+          .clip(CircleShape)
           .background(container),
         contentAlignment = Alignment.Center,
       ) {
@@ -517,7 +535,7 @@ fun TransactionRow(
           modifier = Modifier.size(20.dp),
         )
       }
-      Spacer(Modifier.width(11.dp))
+      Spacer(Modifier.width(12.dp))
       Column(modifier = Modifier.weight(1f)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
           Text(

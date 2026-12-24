@@ -448,7 +448,7 @@ fun MetricDrillDownScreen(
               )
               Spacer(Modifier.width(4.dp))
               Text(
-                text = if (isBn) "চার্ট" else "CHART",
+                text = if (isBn) "চার্ট" else "Chart",
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.primary,
               )

@@ -2,10 +2,13 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -17,10 +20,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.example.core.localization.LocalStrings
 import com.example.data.local.AccountEntity
 import com.example.data.local.CategoryEntity
@@ -86,17 +97,180 @@ fun AccountsScreen(state: MainUiState, vm: MainViewModel, onBack: () -> Unit) {
         modifier = Modifier.padding(pad),
       )
     } else {
+      val activeAccounts = remember(state.accounts) { state.accounts.filter { it.isActive } }
+      val archivedAccounts = remember(state.accounts) { state.accounts.filter { !it.isActive } }
+      val activeById = remember(activeAccounts) { activeAccounts.associateBy { it.id } }
+      val canReorder = activeAccounts.size > 1
+      val listState = rememberLazyListState()
+      val haptic = LocalHapticFeedback.current
+      val itemSpacingPx = with(LocalDensity.current) { 10.dp.toPx() }
+      val itemHeightsPx = remember { mutableStateMapOf<String, Int>() }
+      var localActiveIds by remember { mutableStateOf(activeAccounts.map { it.id }) }
+      var draggingId by remember { mutableStateOf<String?>(null) }
+      var dragOffsetY by remember { mutableFloatStateOf(0f) }
+
+      LaunchedEffect(activeAccounts, draggingId) {
+        if (draggingId == null) {
+          localActiveIds = activeAccounts.map { it.id }
+        }
+      }
+
+      val latestLocalIds by rememberUpdatedState(localActiveIds)
+      val latestOriginalIds by rememberUpdatedState(activeAccounts.map { it.id })
+      val latestCanReorder by rememberUpdatedState(canReorder)
+
       LazyColumn(
+        state = listState,
         modifier = Modifier.padding(pad),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        items(state.accounts, key = { it.id }) { acc ->
+        if (canReorder) {
+          item(key = "accounts_reorder_hint") {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 2.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.DragIndicator,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp),
+              )
+              Text(
+                text = if (state.isBn) "চেপে ধরে উপরে-নিচে টেনে সিরিয়াল সাজান" else "Hold and drag accounts to reorder",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+        }
+
+        items(localActiveIds, key = { it }) { accId ->
+          val acc = activeById[accId] ?: return@items
+          val isDragging = draggingId == acc.id
+          val isDefault = acc.id == state.settings.defaultAccountId
           val cur = state.currencyMap[acc.currencyId] ?: state.baseCurrency
           val bal = state.accountBalances[acc.id] ?: acc.openingBalanceMinor
           val typeLabel = runCatching { AccountType.valueOf(acc.accountType).label(state.isBn) }.getOrDefault(acc.accountType)
-          MiuiCard(modifier = Modifier.fillMaxWidth(), onClick = { historyAccount = acc }) {
+
+          val itemModifier = Modifier
+            .fillMaxWidth()
+            .then(if (isDragging) Modifier else Modifier.animateItem())
+            .zIndex(if (isDragging) 1f else 0f)
+            .onSizeChanged { size -> itemHeightsPx[acc.id] = size.height }
+            .graphicsLayer {
+              translationY = if (isDragging) dragOffsetY else 0f
+              scaleX = if (isDragging) 1.02f else 1f
+              scaleY = if (isDragging) 1.02f else 1f
+              shadowElevation = if (isDragging) 12.dp.toPx() else 0f
+            }
+            .pointerInput(acc.id) {
+              detectDragGesturesAfterLongPress(
+                onDragStart = {
+                  if (!latestCanReorder) return@detectDragGesturesAfterLongPress
+                  haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                  draggingId = acc.id
+                  dragOffsetY = 0f
+                },
+                onDrag = { change, dragAmount ->
+                  if (draggingId != acc.id) return@detectDragGesturesAfterLongPress
+                  change.consume()
+                  dragOffsetY += dragAmount.y
+
+                  val mutableIds = latestLocalIds.toMutableList()
+                  var currentIndex = mutableIds.indexOf(acc.id)
+                  if (currentIndex == -1) return@detectDragGesturesAfterLongPress
+                  val currentHeight = itemHeightsPx[acc.id] ?: 0
+                  if (currentHeight <= 0) return@detectDragGesturesAfterLongPress
+
+                  var swapped = false
+                  while (dragOffsetY > 0f && currentIndex < mutableIds.lastIndex) {
+                    val nextId = mutableIds[currentIndex + 1]
+                    val nextHeight = itemHeightsPx[nextId] ?: currentHeight
+                    val threshold = (nextHeight + itemSpacingPx) / 2f
+                    if (dragOffsetY >= threshold) {
+                      mutableIds[currentIndex] = nextId
+                      mutableIds[currentIndex + 1] = acc.id
+                      dragOffsetY -= nextHeight + itemSpacingPx
+                      currentIndex += 1
+                      swapped = true
+                    } else {
+                      break
+                    }
+                  }
+                  while (dragOffsetY < 0f && currentIndex > 0) {
+                    val prevId = mutableIds[currentIndex - 1]
+                    val prevHeight = itemHeightsPx[prevId] ?: currentHeight
+                    val threshold = (prevHeight + itemSpacingPx) / 2f
+                    if (dragOffsetY <= -threshold) {
+                      mutableIds[currentIndex] = prevId
+                      mutableIds[currentIndex - 1] = acc.id
+                      dragOffsetY += prevHeight + itemSpacingPx
+                      currentIndex -= 1
+                      swapped = true
+                    } else {
+                      break
+                    }
+                  }
+                  if (swapped) {
+                    localActiveIds = mutableIds
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                  }
+                },
+                onDragEnd = {
+                  if (draggingId != acc.id) return@detectDragGesturesAfterLongPress
+                  val finalIds = latestLocalIds
+                  val originalIds = latestOriginalIds
+                  draggingId = null
+                  dragOffsetY = 0f
+                  if (finalIds != originalIds) {
+                    vm.reorderAccounts(finalIds)
+                  }
+                },
+                onDragCancel = {
+                  if (draggingId == acc.id) {
+                    localActiveIds = latestOriginalIds
+                    draggingId = null
+                    dragOffsetY = 0f
+                  }
+                },
+              )
+            }
+            .then(
+              if (isDragging) {
+                Modifier.border(
+                  width = 1.5.dp,
+                  color = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                  shape = RoundedCornerShape(20.dp),
+                )
+              } else {
+                Modifier
+              }
+            )
+
+          MiuiCard(
+            modifier = itemModifier.testTag("account_card_${acc.id}"),
+            containerColor = if (isDragging) {
+              MaterialTheme.colorScheme.surfaceContainerHigh
+            } else {
+              MaterialTheme.colorScheme.surface
+            },
+            onClick = { if (draggingId == null) historyAccount = acc },
+          ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+              if (canReorder) {
+                Icon(
+                  imageVector = Icons.Rounded.DragIndicator,
+                  contentDescription = if (state.isBn) "সিরিয়াল বদলাতে চেপে ধরে টানুন" else "Hold and drag to reorder",
+                  tint = if (isDragging) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                  modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+              }
               Box(
                 modifier = Modifier
                   .size(44.dp)
@@ -108,7 +282,7 @@ fun AccountsScreen(state: MainUiState, vm: MainViewModel, onBack: () -> Unit) {
               }
               Spacer(Modifier.width(12.dp))
               Column(modifier = Modifier.weight(1f)) {
-                Text(acc.name + if (!acc.isActive) " (${strings.archived})" else "", style = MaterialTheme.typography.titleMedium)
+                Text(acc.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("$typeLabel • ${cur.code}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
               }
               Text(
@@ -116,20 +290,99 @@ fun AccountsScreen(state: MainUiState, vm: MainViewModel, onBack: () -> Unit) {
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
               )
             }
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Spacer(Modifier.height(4.dp))
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              FilterChip(
+                selected = isDefault,
+                onClick = { vm.setDefaultAccount(if (isDefault) null else acc.id) },
+                label = {
+                  Text(
+                    text = if (isDefault) {
+                      if (state.isBn) "ডিফল্ট" else "Default"
+                    } else {
+                      if (state.isBn) "ডিফল্ট করুন" else "Set default"
+                    },
+                    maxLines = 1,
+                  )
+                },
+                leadingIcon = {
+                  Icon(
+                    imageVector = if (isDefault) Icons.Rounded.Star else Icons.Rounded.StarOutline,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                  )
+                },
+                colors = FilterChipDefaults.filterChipColors(
+                  selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                  selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                  selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ),
+                modifier = Modifier.testTag("account_default_${acc.id}"),
+              )
+            }
+            Spacer(Modifier.height(4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
               FilledTonalButton(onClick = { reconciling = acc }, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                Text(strings.reconcileBalance)
+                Text(strings.reconcileBalance, maxLines = 1, overflow = TextOverflow.Ellipsis)
               }
               OutlinedButton(onClick = { editing = acc; showAdd = true }, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
-                Text(strings.edit)
+                Text(strings.edit, maxLines = 1)
               }
-              if (acc.isActive) {
-                IconButton(onClick = { vm.archiveOrDeleteAccount(acc.id) }) {
-                  Icon(Icons.Rounded.Archive, contentDescription = strings.archived)
+              IconButton(onClick = { vm.archiveOrDeleteAccount(acc.id) }, modifier = Modifier.testTag("account_archive_${acc.id}")) {
+                Icon(Icons.Rounded.Archive, contentDescription = strings.archived)
+              }
+            }
+          }
+        }
+
+        if (archivedAccounts.isNotEmpty()) {
+          item(key = "accounts_archived_header") {
+            Text(
+              text = strings.archived,
+              style = MaterialTheme.typography.labelLarge,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.padding(top = 8.dp, start = 4.dp),
+            )
+          }
+          items(archivedAccounts, key = { it.id }) { acc ->
+            val cur = state.currencyMap[acc.currencyId] ?: state.baseCurrency
+            val bal = state.accountBalances[acc.id] ?: acc.openingBalanceMinor
+            val typeLabel = runCatching { AccountType.valueOf(acc.accountType).label(state.isBn) }.getOrDefault(acc.accountType)
+            MiuiCard(modifier = Modifier.fillMaxWidth().testTag("account_card_${acc.id}"), onClick = { historyAccount = acc }) {
+              Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Box(
+                  modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(acc.colorHex).copy(alpha = 0.12f)),
+                  contentAlignment = Alignment.Center,
+                ) {
+                  Icon(accountIcon(acc.accountType), contentDescription = null, tint = Color(acc.colorHex).copy(alpha = 0.7f))
                 }
-              } else {
-                IconButton(onClick = { vm.restoreAccount(acc.id) }) {
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                  Text("${acc.name} (${strings.archived})", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                  Text("$typeLabel • ${cur.code}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text(
+                  formatMoney(bal, cur, masked = state.settings.hideBalances, useBnDigits = state.useBnDigits),
+                  style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              Spacer(Modifier.height(10.dp))
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                FilledTonalButton(onClick = { reconciling = acc }, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                  Text(strings.reconcileBalance, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                OutlinedButton(onClick = { editing = acc; showAdd = true }, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                  Text(strings.edit, maxLines = 1)
+                }
+                IconButton(onClick = { vm.restoreAccount(acc.id) }, modifier = Modifier.testTag("account_restore_${acc.id}")) {
                   Icon(Icons.Rounded.Unarchive, contentDescription = strings.restoreItem, tint = FinanceTheme.colors.income)
                 }
               }

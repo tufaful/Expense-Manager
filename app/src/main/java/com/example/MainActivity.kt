@@ -236,7 +236,7 @@ private fun ExpenseManagerRoot(vm: MainViewModel, state: MainUiState) {
       onQuickAdd = { t, accId, catId, dateMs ->
         editorSeed = TransactionEditorSeed(
           initialType = t,
-          accountId = accId ?: state.dashboardAccountId,
+          accountId = state.resolveEntryAccountId(accId ?: state.dashboardAccountId),
           categoryId = catId,
           dateMillis = dateMs,
         )
@@ -272,11 +272,18 @@ private fun ExpenseManagerRoot(vm: MainViewModel, state: MainUiState) {
         floatingActionButton = {
           if (currentTab == TopTab.OVERVIEW || currentTab == TopTab.LEDGER) {
             FloatingActionButton(
-              onClick = { editorSeed = TransactionEditorSeed(initialType = TransactionType.EXPENSE) },
-              shape = androidx.compose.foundation.shape.CircleShape,
-              containerColor = MaterialTheme.colorScheme.primary,
-              contentColor = MaterialTheme.colorScheme.onPrimary,
-              elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 4.dp),
+              onClick = {
+                val targetAcc = if (currentTab == TopTab.OVERVIEW) {
+                  state.resolveEntryAccountId(state.dashboardAccountId)
+                } else {
+                  state.resolveEntryAccountId(null)
+                }
+                editorSeed = TransactionEditorSeed(initialType = TransactionType.EXPENSE, accountId = targetAcc)
+              },
+              shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+              containerColor = MaterialTheme.colorScheme.primaryContainer,
+              contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+              elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 2.dp, pressedElevation = 4.dp),
               modifier = Modifier.testTag("fab_add_transaction"),
             ) {
               Icon(Icons.Rounded.Add, contentDescription = strings.addTransaction)
@@ -285,57 +292,40 @@ private fun ExpenseManagerRoot(vm: MainViewModel, state: MainUiState) {
         },
         bottomBar = {
           if (!isExpanded) {
-            Surface(
-              color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+            NavigationBar(
+              containerColor = MaterialTheme.colorScheme.surfaceContainer,
+              contentColor = MaterialTheme.colorScheme.onSurface,
               tonalElevation = 0.dp,
-              shadowElevation = 0.dp,
-              modifier = Modifier.fillMaxWidth(),
             ) {
-              Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
-                com.example.ui.components.IosHairlineDivider()
-                Row(
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
-                  horizontalArrangement = Arrangement.SpaceEvenly,
-                  verticalAlignment = Alignment.CenterVertically,
-                ) {
-                  TopTab.entries.forEach { tab ->
-                    val selected = currentTab == tab
-                    val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                    Surface(
-                      onClick = { currentTab = tab },
-                      color = androidx.compose.ui.graphics.Color.Transparent,
-                      shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
-                      modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 50.dp)
-                        .testTag("nav_${tab.name.lowercase()}"),
-                    ) {
-                      Column(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp, horizontal = 2.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
-                      ) {
-                        Icon(
-                          imageVector = tabIcon(tab, selected),
-                          contentDescription = tabLabel(tab, strings),
-                          tint = tint,
-                          modifier = Modifier.size(23.dp),
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                          text = tabLabel(tab, strings),
-                          style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal,
-                          ),
-                          color = tint,
-                          maxLines = 1,
-                        )
-                      }
-                    }
-                  }
-                }
+              TopTab.entries.forEach { tab ->
+                val selected = currentTab == tab
+                val label = tabLabel(tab, strings)
+                NavigationBarItem(
+                  selected = selected,
+                  onClick = { currentTab = tab },
+                  icon = {
+                    Icon(
+                      imageVector = tabIcon(tab, selected),
+                      contentDescription = label,
+                    )
+                  },
+                  label = {
+                    Text(
+                      text = label,
+                      maxLines = 1,
+                      softWrap = false,
+                    )
+                  },
+                  alwaysShowLabel = true,
+                  colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                    indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                  ),
+                  modifier = Modifier.testTag("nav_${tab.name.lowercase()}"),
+                )
               }
             }
           }
@@ -349,9 +339,20 @@ private fun ExpenseManagerRoot(vm: MainViewModel, state: MainUiState) {
               onSelectPeriod = { vm.setPeriod(it) },
               onCustomDateRange = { s, e -> vm.setCustomDateRange(s, e) },
               onToggleHideBalance = { vm.toggleHideBalances() },
-              onQuickAction = { t -> editorSeed = TransactionEditorSeed(initialType = t, accountId = state.dashboardAccountId) },
+              onQuickAction = { t ->
+                editorSeed = TransactionEditorSeed(
+                  initialType = t,
+                  accountId = state.resolveEntryAccountId(state.dashboardAccountId),
+                )
+              },
               onOpenVoice = { showVoiceSheet = true },
-              onOpenReceipt = { editorSeed = TransactionEditorSeed(initialType = TransactionType.EXPENSE, openReceiptMode = true, accountId = state.dashboardAccountId) },
+              onOpenReceipt = {
+                editorSeed = TransactionEditorSeed(
+                  initialType = TransactionType.EXPENSE,
+                  openReceiptMode = true,
+                  accountId = state.resolveEntryAccountId(state.dashboardAccountId),
+                )
+              },
               onOpenTransaction = { selectedTx = it },
               onGoToLedger = { currentTab = TopTab.LEDGER },
               onGoToAccounts = { secondaryScreen = SecondaryScreen.ACCOUNTS },
@@ -361,7 +362,12 @@ private fun ExpenseManagerRoot(vm: MainViewModel, state: MainUiState) {
             )
             TopTab.LEDGER -> LedgerScreen(
               state = state,
-              onAddTransaction = { editorSeed = TransactionEditorSeed(initialType = TransactionType.EXPENSE) },
+              onAddTransaction = {
+                editorSeed = TransactionEditorSeed(
+                  initialType = TransactionType.EXPENSE,
+                  accountId = state.resolveEntryAccountId(null),
+                )
+              },
               onSelectTransaction = { selectedTx = it },
               onBulkDelete = { ids -> vm.bulkDeleteTransactions(ids) },
               onRestoreTransaction = { id -> vm.restoreTransaction(id) },
@@ -373,7 +379,11 @@ private fun ExpenseManagerRoot(vm: MainViewModel, state: MainUiState) {
               selectedTab = planTab,
               onSelectTab = { planTab = it },
               onQuickAddForDate = { millis ->
-                editorSeed = TransactionEditorSeed(initialType = TransactionType.EXPENSE, dateMillis = millis)
+                editorSeed = TransactionEditorSeed(
+                  initialType = TransactionType.EXPENSE,
+                  accountId = state.resolveEntryAccountId(null),
+                  dateMillis = millis,
+                )
               },
             )
             TopTab.REPORTS -> ReportsScreen(
@@ -489,7 +499,7 @@ private fun ExpenseManagerRoot(vm: MainViewModel, state: MainUiState) {
         editorSeed = TransactionEditorSeed(
           initialType = parsed.type,
           amountInput = parsed.amountInput,
-          accountId = matchedAcc?.id,
+          accountId = state.resolveEntryAccountId(matchedAcc?.id),
           categoryId = matchedCat?.id,
           description = parsed.description,
           dateMillis = parsed.dateMillis ?: System.currentTimeMillis(),
