@@ -16,14 +16,13 @@ If you are curious how **Expense Manager** works under the hood—or you want to
    - `model/`: Core enums and filter state models (`TransactionType`, `AccountType`, `ReportGroupBy`, `ReportPeriod`, `ReportFilterState`, `LedgerFilterState`).
    - `service/AnalyticsCalculator`: Computes your KPIs (`PeriodSummary`), highest-expense day, category & grouped breakdowns (`GroupedReportRow`), account balances, multi-currency budgets, and chronological running balances (`computeLedgerRunningBalances`, `computeFilteredRunningBalance`).
    - `service/ReportFilterEngine`: Shared filter engine driving both your live Reports screen and drill-down transaction lists across 10 dimensions.
-   - `service/ReceiptOcrContract` + source-selected `data.ocr.ReceiptOcrEngine`: Switches cleanly between bundled **Full Offline** (`src/ocrOffline`) and **Lite Play Services** (`src/ocrLite`) OCR without using Gradle product flavors.
-   - `util/`: `MoneyMath` (`Long` minor units + `BigDecimal` FX), `DateUtils`, `VoiceParser`, `ReceiptOcrParser`, and `CalculatorEvaluator`.
+   - `util/`: `MoneyMath` (`Long` minor units + `BigDecimal` FX), `DateUtils`, `VoiceParser`, and `CalculatorEvaluator`.
 3. **Storage, Backups & Exports (`com.example.data`):**
-   - `local/`: 25 Room entities, reactive `Flow` DAOs, `ExpenseDatabase` (`SCHEMA_VERSION = 4`), and `DefaultSeeder` (only starter currencies, categories, payment methods, and statuses—never fake transactions).
+   - `local/`: 25 Room entities, reactive `Flow` DAOs, `ExpenseDatabase` (`SCHEMA_VERSION = 4`), automatic audit log retention pruning (**max 7 days OR max 100 entries**), and clean `DefaultSeeder` (only starter currencies, categories, payment methods, and statuses—zero demo data).
    - `preferences/`: DataStore preferences (`UserPrefsStore`) for auto-lock timers, reminders, and widget metadata.
-   - `repository/`: `ExpenseRepository`, `BackupExportManager` (scoped `.emzip` / `.embackup`), and `ReportExportHelper` (3-section 26-column CSV, 3-sheet OpenXML `.xlsx`, and paginated `PdfDocument` + `PrintManager`).
+   - `repository/`: `ExpenseRepository` (including multi-receipt attachment storage, safe removal, and orphan cleanup), `BackupExportManager` (scoped `.emzip` / `.embackup`), and `ReportExportHelper` (3-section 26-column CSV, 3-sheet OpenXML `.xlsx`, and paginated `PdfDocument` + `PrintManager`).
 4. **Security (`com.example.security`):**
    - `SecurityManager`: Salted `PBKDF2WithHmacSHA256` PIN hashing (constant-time comparison + lockout protection) and AES-256-GCM backup encryption/decryption with SHA-256 checks.
    - `BiometricHelper`: Hardware-backed AndroidX `BiometricPrompt`.
 5. **Screens, Widgets & Reminders (`com.example.ui`, `widget`, `worker`):**
-   - Adaptive phone/tablet shell (`MainActivity`), Overview Dashboard, Ledger, Plan Hub, Reports with one-tap drill-downs, Transaction Editor, Lookups/Accounts/Categories managers, More Hub, version-free **About** screen, home screen widgets (`BalanceSummaryWidget`, `BudgetProgressWidget`), and offline `WorkManager` reminders (`ReminderWorker`).
+   - Adaptive phone/tablet shell (`MainActivity`), Overview Dashboard, Ledger, Plan Hub, Reports with one-tap drill-downs, Transaction Editor with multi-receipt photo picker (`PickMultipleVisualMedia`, Camera `TakePicture`) and full-screen pinch-to-zoom `ReceiptViewerDialog`, Lookups/Accounts/Categories managers, More Hub, version-free **About** screen, home screen widgets (`BalanceSummaryWidget`, `BudgetProgressWidget`), and offline `WorkManager` reminders (`ReminderWorker`).

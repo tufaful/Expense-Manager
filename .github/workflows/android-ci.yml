@@ -82,9 +82,6 @@ jobs:
             -Drobolectric.offline=true \
             -Drobolectric.dependency.dir="$HOME/.m2/repository/org/robolectric/android-all-instrumented/16-robolectric-13921718-i7"
 
-      - name: Verify Lite Play Services OCR compilation
-        run: ./gradlew :app:compileDebugKotlin -PocrMode=lite --no-daemon
-
       - name: Build Debug APK
         run: ./gradlew :app:assembleDebug --no-daemon
 

@@ -25,8 +25,9 @@ This guide gives you a clear tour of every screen and capability inside **Expens
 
 ### 3. Accounts, Categories & Lookups
 - Create Cash, Bank, MFS, Savings, Credit Card, or Custom accounts with opening balances, quick balance reconciliations, archive/restore controls, and per-account histories.
-- Organize Income and Expense using 2-level **Parent → Subcategory** lists.
-- Customize your own **Payees/Payers**, **Payment Methods**, and **Statuses** anytime inside **More → Lookups**.
+- Mark a **Default Account** for instant entry (used automatically when Dashboard is on **`All`**), and **long-press & drag** active accounts to reorder them. Dashboard account tabs display **`All`** on the left followed by newest-to-oldest (or your custom order).
+- Organize Income and Expense using 2-level **Parent → Subcategory** lists, and start cleanly with zero fake demo transactions.
+- Customize your own **Payees/Payers**, **Payment Methods**, and **Statuses** anytime inside **More → Lookups**, while **Audit Log** automatically retains up to **7 days or 100 entries**.
 
 ### 4. Plan & Financial Calendar
 - **Budgets:** Create multi-category budgets in any currency (with automatic FX conversion and refund offsets), alert thresholds, and optional rollover carryovers.
@@ -41,6 +42,6 @@ This guide gives you a clear tour of every screen and capability inside **Expens
 - **Full-Field Exports:** Share or save complete **CSV**, 3-sheet **Excel (`.xlsx`)**, or paginated **PDF / Print** reports including your Summary, Grouped Breakdown, and all 26 transaction fields plus splits.
 
 ### 6. Smart Transaction Editor, Widgets & Reminders
-- **Splits & Built-In Calculator:** Split one receipt across multiple categories and evaluate math right in the amount field.
-- **Voice & Dual-Mode Receipt OCR:** Speak entries in English or বাংলা, or attach receipt photos via Camera or zero-permission Photo Picker. **Full Offline** builds scan immediately on-device; **Lite Play Services** builds download the OCR module on your first scan and keep your photo safely attached with a **Retry** button if you are offline.
+- **Splits, Built-In Calculator & Discard Protection:** Split one receipt across multiple categories, evaluate math right in the amount field, and rely on discard confirmation (with swipe-down dismiss disabled) whenever edits are unsaved.
+- **Voice & Multi-Receipt Photos:** Speak entries in English or বাংলা, attach **up to 10 receipt photos** via Camera or zero-permission `PickMultipleVisualMedia` Photo Picker, remove individual photos cleanly, and inspect them anytime in the full-screen **swipeable pinch-to-zoom viewer**—kept lightweight with no heavy OCR bundle.
 - **Widgets, Reminders & About:** Pin **Balance Summary** and **Budget Progress** widgets to your home screen, rely on offline **WorkManager** reminders, and review your app details on the clean, version-free bilingual **About** screen.

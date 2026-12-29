@@ -2,7 +2,7 @@
 
 Take complete control of your personal finances **100% offline**—your records stay on your Android phone, never on a cloud server, with **zero `INTERNET` permission, zero ads, and zero trackers**.
 
-Built for everyday clarity and accounting precision, Expense Manager pairs an authentic **Android Material 3 Light & Dark** interface with a true double-entry ledger, bilingual **English & বাংলা** support, smart receipt scanning, and full-field reports you can export anytime.
+Built for everyday clarity and accounting precision, Expense Manager pairs an authentic **Android Material 3 Light & Dark** interface with a true double-entry ledger, bilingual **English & বাংলা** support, multi-receipt photo attachments with zoom viewing, and full-field reports you can export anytime.
 
 ---
 
@@ -10,13 +10,12 @@ Built for everyday clarity and accounting precision, Expense Manager pairs an au
 
 If you are downloading from **GitHub Releases** (or installing from **Google Play Store**), pick the version that best fits your phone:
 
-| Download File | Receipt OCR Mode | Best For You If... |
-| :--- | :--- | :--- |
-| **`playstore.aab`** | Full Offline | You install from the **Google Play Store** (Play delivers only the files your phone needs for the smallest install size). |
-| **`offline-arm64-v8a.apk`** | Full Offline (100% built-in) | You use a modern 64-bit Android phone and want receipt scanning to work **immediately offline** with a compact APK (**recommended for direct downloads**). |
-| **`offline-armeabi-v7a.apk`** | Full Offline (100% built-in) | You use an older 32-bit Android phone and want built-in offline OCR. |
-| **`offline-universal.apk`** | Full Offline (100% built-in) | You are unsure about your phone's CPU type or are installing on an emulator. |
-| **`lite-playservices.apk`** | Play Services (on-demand) | You want the **smallest possible direct APK** and don't mind Google Play Services downloading the OCR model once on your first receipt scan (the app itself still has zero `INTERNET` permission). |
+| Download File | Best For You If... |
+| :--- | :--- |
+| **`playstore.aab`** | You install from the **Google Play Store** (Play delivers only the files your phone needs for the smallest install size). |
+| **`arm64-v8a.apk`** | You use a modern 64-bit Android phone (**recommended for direct downloads**). |
+| **`armeabi-v7a.apk`** | You use an older 32-bit Android phone. |
+| **`universal.apk`** | You are unsure about your phone's CPU type or are installing on an emulator. |
 
 > All builds share the same app ID (`com.tufaful.expensemanager`), so you can keep your data safely when updating or switching between variants using your encrypted backups.
 
@@ -48,7 +47,7 @@ If you are downloading from **GitHub Releases** (or installing from **Google Pla
   - **PDF & System Print**: Paginated A4 reports ready to save or print right from your phone.
 
 ### Save Time with Smart Entry & Personalize Your App
-- **Receipt Scanning (Offline or Play Services Lite)**: Snap a receipt with your camera or choose one from your gallery using Android's zero-permission Photo Picker. In Lite builds, Google Play Services downloads the OCR model on your first scan and keeps your photo safely attached with a **Retry** button if you are offline.
+- **Multi-Receipt Photos & Full-Screen Zoom**: Attach multiple receipt photos per transaction (up to 10 at once via Android's zero-permission Photo Picker or Camera), remove any single receipt anytime, and tap any thumbnail to view full-screen with pinch-to-zoom and swipe navigation.
 - **Bilingual Voice Entry & Inline Calculator**: Speak transactions in English or বাংলা (including word numbers like `হাজার`, `লাখ` and relative dates like `আজ` / `yesterday`), and calculate quick totals directly inside the amount field.
 - **Custom Account Tabs, Default Account & Drag Reorder**: Browse your Dashboard with **`All`** pinned on the left and active accounts ordered **newest → oldest**—or **long-press and drag** cards in **Accounts** to set your own serial order. Mark one **Default Account** so quick entries pre-select it automatically whenever you are on `All`.
 - **Safe Transaction Entry Modal**: Disable accidental swipe-down closes inside the income/expense editor, with a clear **discard confirmation** if you tap Cancel, Back, or outside with unsaved changes.
@@ -56,8 +55,8 @@ If you are downloading from **GitHub Releases** (or installing from **Google Pla
 - **English / বাংলা UI, Material 3 Dark Mode & Widgets**: Switch languages or Bengali numerals (`১২৩`) anytime, enjoy calm Material 3 Light or Dark themes, and pin balance & budget widgets to your home screen.
 
 ### Keep Your Data Private & Backed Up
-- **Zero-Network Privacy**: No `INTERNET` permission, no cloud sync, no ads, and no analytics tracking.
-- **App Lock & Screen Protection**: Lock your finances with a salted PBKDF2 PIN (with brute-force cooldown protection), fingerprint/face unlock (`BiometricPrompt`), auto-lock timer, and optional screenshot blocking (`FLAG_SECURE`).
+- **Zero-Network Privacy & Clean Start**: No `INTERNET` permission, no cloud sync, no ads, no analytics tracking, and no pre-loaded demo transactions—only essential starter currencies, categories, and payment lookups.
+- **App Lock, Screen Protection & Bounded Audit History**: Lock your finances with a salted PBKDF2 PIN (with brute-force cooldown protection), fingerprint/face unlock (`BiometricPrompt`), auto-lock timer, and optional screenshot blocking (`FLAG_SECURE`). Action logs auto-prune to at most **7 days or 100 entries**.
 - **Encrypted Backups (`.emzip` / `.embackup`)**: Export your full database plus receipt photos—or just settings/categories—protected with **AES-256-GCM** encryption. You always see a preview of your records before anything is restored.
 
 ---
@@ -70,17 +69,14 @@ If you want to compile or test the app yourself:
 - **Requirements**: JDK 21, Android SDK (`compileSdk = 37`, `minSdk = 24`, `targetSdk = 37`)
 
 ```bash
-# Build the default Full Offline Debug APK
+# Build the lightweight Debug APK
 ./gradlew assembleDebug
-
-# Compile the Lite Play Services OCR variant
-./gradlew :app:compileDebugKotlin -PocrMode=lite
 
 # Run all accounting, export, security & Robolectric tests
 ./gradlew :app:testDebugUnitTest
 ```
 
-For signed, R8-shrunk release builds (`arm64-v8a`, `armeabi-v7a`, `universal`, `lite-playservices`, and `playstore.aab`), see the [Release Guide](docs/product/RELEASE_GUIDE.md).
+For signed, R8-shrunk release builds (`arm64-v8a`, `armeabi-v7a`, `universal`, and `playstore.aab`), see the [Release Guide](docs/product/RELEASE_GUIDE.md).
 
 ---
 

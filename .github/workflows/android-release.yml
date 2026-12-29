@@ -89,7 +89,7 @@ jobs:
             -Drobolectric.offline=true \
             -Drobolectric.dependency.dir="$HOME/.m2/repository/org/robolectric/android-all-instrumented/16-robolectric-13921718-i7"
 
-      - name: Build Signed Full Offline APKs (arm64-v8a, armeabi-v7a, universal) & Play Store AAB
+      - name: Build Signed APKs (arm64-v8a, armeabi-v7a, universal) & Play Store AAB
         if: env.HAS_RELEASE_KEYSTORE == 'true'
         env:
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
@@ -99,32 +99,21 @@ jobs:
           mkdir -p release-dist
           rm -rf app/build/outputs/apk/release app/build/outputs/bundle/release
 
-          # 1. Full Offline APKs split by CPU ABI + Universal APK (R8 & resource shrinking enabled)
-          ./gradlew :app:assembleRelease -PocrMode=offline -PreleaseShrink=true -PsplitAbi=true --no-daemon
-          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk "release-dist/expense-manager-${VERSION_TAG}-offline-arm64-v8a.apk"
-          cp app/build/outputs/apk/release/app-armeabi-v7a-release.apk "release-dist/expense-manager-${VERSION_TAG}-offline-armeabi-v7a.apk"
-          cp app/build/outputs/apk/release/app-universal-release.apk "release-dist/expense-manager-${VERSION_TAG}-offline-universal.apk"
+          # 1. APKs split by CPU ABI + Universal APK (R8 & resource shrinking enabled)
+          ./gradlew :app:assembleRelease -PreleaseShrink=true -PsplitAbi=true --no-daemon
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk "release-dist/expense-manager-${VERSION_TAG}-arm64-v8a.apk"
+          cp app/build/outputs/apk/release/app-armeabi-v7a-release.apk "release-dist/expense-manager-${VERSION_TAG}-armeabi-v7a.apk"
+          cp app/build/outputs/apk/release/app-universal-release.apk "release-dist/expense-manager-${VERSION_TAG}-universal.apk"
 
-          # 2. Google Play Store AAB (Full Offline; Play Store automatically delivers only the user's CPU slice)
-          ./gradlew :app:bundleRelease -PocrMode=offline -PreleaseShrink=true --no-daemon
+          # 2. Google Play Store AAB (Play Store automatically delivers only the user's CPU slice)
+          ./gradlew :app:bundleRelease -PreleaseShrink=true --no-daemon
           cp app/build/outputs/bundle/release/app-release.aab "release-dist/expense-manager-${VERSION_TAG}-playstore.aab"
-
-      - name: Build Signed Lite Play Services APK (on-demand OCR, smallest direct APK)
-        if: env.HAS_RELEASE_KEYSTORE == 'true'
-        env:
-          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: |
-          rm -rf app/build/outputs/apk/release
-          ./gradlew :app:assembleRelease -PocrMode=lite -PreleaseShrink=true -PsplitAbi=false --no-daemon
-          cp app/build/outputs/apk/release/app-release.apk "release-dist/expense-manager-${VERSION_TAG}-lite-playservices.apk"
 
       - name: Build Unoptimized Debug Fallback (when signing secrets are missing)
         if: env.HAS_RELEASE_KEYSTORE != 'true'
         run: |
           mkdir -p release-dist
-          ./gradlew :app:assembleDebug -PocrMode=offline --no-daemon
+          ./gradlew :app:assembleDebug --no-daemon
           cp app/build/outputs/apk/debug/app-debug.apk "release-dist/expense-manager-${VERSION_TAG}-debug-UNOPTIMIZED.apk"
 
       - name: Generate Release Notes & Artifact Summary
@@ -133,18 +122,17 @@ jobs:
             if [ "$HAS_RELEASE_KEYSTORE" = "true" ]; then
               echo "## Download Guide (${VERSION_TAG})"
               echo ""
-              echo "| File | OCR Engine | Best For | Size |"
-              echo "| :--- | :--- | :--- | :--- |"
+              echo "| File | Best For | Size |"
+              echo "| :--- | :--- | :--- |"
               for f in release-dist/*; do
                 NAME=$(basename "$f")
                 SIZE=$(du -h "$f" | cut -f1)
                 case "$NAME" in
-                  *playstore.aab) echo "| \`$NAME\` | Full Offline | Google Play Store upload (smallest per-device install) | $SIZE |" ;;
-                  *offline-arm64-v8a.apk) echo "| \`$NAME\` | Full Offline (bundled) | Recommended direct APK for modern 64-bit phones | $SIZE |" ;;
-                  *offline-armeabi-v7a.apk) echo "| \`$NAME\` | Full Offline (bundled) | Older 32-bit Android phones | $SIZE |" ;;
-                  *offline-universal.apk) echo "| \`$NAME\` | Full Offline (bundled) | Universal APK for all CPUs / emulators | $SIZE |" ;;
-                  *lite-playservices.apk) echo "| \`$NAME\` | Play Services (on-demand) | Smallest direct APK (downloads OCR on first scan) | $SIZE |" ;;
-                  *) echo "| \`$NAME\` | Offline | Artifact | $SIZE |" ;;
+                  *playstore.aab) echo "| \`$NAME\` | Google Play Store upload (smallest per-device install) | $SIZE |" ;;
+                  *arm64-v8a.apk) echo "| \`$NAME\` | Recommended direct APK for modern 64-bit phones | $SIZE |" ;;
+                  *armeabi-v7a.apk) echo "| \`$NAME\` | Older 32-bit Android phones | $SIZE |" ;;
+                  *universal.apk) echo "| \`$NAME\` | Universal APK for all CPUs / emulators | $SIZE |" ;;
+                  *) echo "| \`$NAME\` | Release artifact | $SIZE |" ;;
                 esac
               done
               echo ""

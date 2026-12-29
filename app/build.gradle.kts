@@ -8,8 +8,6 @@ plugins {
   alias(libs.plugins.google.services)
 }
 
-val ocrMode = (findProperty("ocrMode") as? String)?.trim()?.lowercase() ?: "offline"
-val isLiteOcr = ocrMode == "lite"
 val releaseShrink = (findProperty("releaseShrink") as? String)?.toBooleanStrictOrNull() ?: false
 val splitAbi = (findProperty("splitAbi") as? String)?.toBooleanStrictOrNull() ?: false
 
@@ -24,16 +22,7 @@ android {
     versionCode = 1
     versionName = "1.0.0"
 
-    buildConfigField("boolean", "IS_LITE_OCR", isLiteOcr.toString())
-    buildConfigField("String", "OCR_MODE", "\"$ocrMode\"")
-
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-  }
-
-  sourceSets {
-    getByName("main") {
-      kotlin.directories.add(if (isLiteOcr) "src/ocrLite/java" else "src/ocrOffline/java")
-    }
   }
 
   if (splitAbi) {
@@ -132,10 +121,11 @@ dependencies {
   // implementation(libs.accompanist.permissions)
   implementation(libs.androidx.activity.compose)
   implementation(libs.androidx.biometric)
-  implementation(libs.androidx.camera.camera2)
-  implementation(libs.androidx.camera.core)
-  implementation(libs.androidx.camera.lifecycle)
-  implementation(libs.androidx.camera.view)
+  // CameraX is unused (receipt capture uses ActivityResultContracts.TakePicture)
+  // implementation(libs.androidx.camera.camera2)
+  // implementation(libs.androidx.camera.core)
+  // implementation(libs.androidx.camera.lifecycle)
+  // implementation(libs.androidx.camera.view)
   implementation(libs.androidx.compose.material.icons.core)
   implementation(libs.androidx.compose.material.icons.extended)
   implementation(libs.androidx.compose.material3)
@@ -152,11 +142,6 @@ dependencies {
   implementation(libs.androidx.room.runtime)
   implementation(libs.androidx.work.runtime.ktx)
   implementation(libs.coil.compose)
-  if (isLiteOcr) {
-    implementation(libs.play.services.mlkit.text.recognition)
-  } else {
-    implementation(libs.mlkit.text.recognition)
-  }
   // implementation(libs.converter.moshi)
   // implementation(libs.firebase.ai)
   // Uncomment to use Firestore:

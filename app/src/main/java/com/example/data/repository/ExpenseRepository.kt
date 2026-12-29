@@ -52,15 +52,7 @@ class ExpenseRepository(val db: ExpenseDatabase) {
         db.transactionDao().insertLookupItems(DefaultSeeder.defaultLookupItems)
       }
     }
-    DemoDataSeeder.seedIfEmpty(db)
-  }
-
-  suspend fun loadDemoData() {
-    DemoDataSeeder.seedDemoData(db)
-  }
-
-  suspend fun clearDemoData() {
-    DemoDataSeeder.clearDemoData(db)
+    pruneAuditLogs()
   }
 
   suspend fun updateSettings(transform: (AppSettingsEntity) -> AppSettingsEntity) {
@@ -320,13 +312,16 @@ class ExpenseRepository(val db: ExpenseDatabase) {
     attachmentPath: String? = null,
     attachmentMerchant: String = "",
     overrideRate: String? = null,
+    attachmentPaths: List<String> = emptyList(),
+    syncAttachments: Boolean = false,
   ): Result<TransactionEntity> {
     if (amountMinor <= 0L) return Result.failure(IllegalArgumentException("Amount must be greater than zero."))
     if (type == TransactionType.TRANSFER && (destinationAccountId.isNullOrBlank() || destinationAccountId == accountId)) {
       return Result.failure(IllegalArgumentException("Select a different destination account for transfers."))
     }
 
-    return db.withTransaction {
+    val removedAttachmentPaths = mutableListOf<String>()
+    val result = db.withTransaction {
       val sourceAccount = db.accountDao().getById(accountId)
         ?: return@withTransaction Result.failure(IllegalArgumentException("Account not found."))
       val settings = db.settingsDao().getSettings() ?: AppSettingsEntity()
@@ -427,15 +422,47 @@ class ExpenseRepository(val db: ExpenseDatabase) {
       }
       db.transactionDao().insertLedgerEntries(entries)
 
-      if (!attachmentPath.isNullOrBlank()) {
-        db.transactionDao().upsertAttachment(
-          TransactionAttachmentEntity(
-            transactionId = txId,
-            filePath = attachmentPath,
-            merchantName = attachmentMerchant.ifBlank { description.trim() },
-            receiptTotalMinor = amountMinor,
-          )
-        )
+      val desiredPaths = (attachmentPaths + listOfNotNull(attachmentPath))
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .distinct()
+      if (syncAttachments) {
+        val existingAtts = db.transactionDao().getAttachmentsForTransaction(txId)
+        val existingPaths = existingAtts.map { it.filePath }.toSet()
+        existingAtts
+          .filter { it.filePath !in desiredPaths }
+          .forEach { removedAttachmentPaths.add(it.filePath) }
+        if (desiredPaths.isEmpty()) {
+          db.transactionDao().deleteAllAttachmentsForTransaction(txId)
+        } else {
+          db.transactionDao().deleteAttachmentsNotIn(txId, desiredPaths)
+        }
+        desiredPaths
+          .filter { it !in existingPaths }
+          .forEach { path ->
+            db.transactionDao().upsertAttachment(
+              TransactionAttachmentEntity(
+                transactionId = txId,
+                filePath = path,
+                merchantName = attachmentMerchant.ifBlank { description.trim() },
+                receiptTotalMinor = amountMinor,
+              )
+            )
+          }
+      } else if (desiredPaths.isNotEmpty()) {
+        val existingPaths = db.transactionDao().getAttachmentsForTransaction(txId).map { it.filePath }.toSet()
+        desiredPaths
+          .filter { it !in existingPaths }
+          .forEach { path ->
+            db.transactionDao().upsertAttachment(
+              TransactionAttachmentEntity(
+                transactionId = txId,
+                filePath = path,
+                merchantName = attachmentMerchant.ifBlank { description.trim() },
+                receiptTotalMinor = amountMinor,
+              )
+            )
+          }
       }
 
       // Sync normalized tag junction table
@@ -465,6 +492,43 @@ class ExpenseRepository(val db: ExpenseDatabase) {
 
       logAudit(if (id == null) "CREATE" else "UPDATE", "TRANSACTION", txId, "${type.name} $amountMinor on ${sourceAccount.name}")
       Result.success(tx)
+    }
+    if (result.isSuccess && removedAttachmentPaths.isNotEmpty()) {
+      removedAttachmentPaths.distinct().forEach { path ->
+        cleanupOrphanedReceiptFile(path)
+      }
+    }
+    return result
+  }
+
+  suspend fun deleteAttachment(attachmentId: String, receiptsDir: java.io.File? = null): Result<Unit> {
+    var removedPath: String? = null
+    db.withTransaction {
+      val att = db.transactionDao().getAttachmentById(attachmentId) ?: return@withTransaction
+      removedPath = att.filePath
+      db.transactionDao().deleteAttachmentById(attachmentId)
+      logAudit("DELETE", "ATTACHMENT", attachmentId, "Removed receipt attachment from tx ${att.transactionId}")
+    }
+    val path = removedPath
+    if (path != null) {
+      cleanupOrphanedReceiptFile(path, receiptsDir)
+    }
+    return Result.success(Unit)
+  }
+
+  private suspend fun cleanupOrphanedReceiptFile(filePath: String, receiptsDir: java.io.File? = null) {
+    runCatching {
+      val stillReferenced = db.transactionDao().countAttachmentsByFilePath(filePath) > 0
+      if (stillReferenced) return
+      val file = java.io.File(filePath)
+      if (!file.exists()) return
+      if (receiptsDir != null) {
+        val rootCanonical = receiptsDir.canonicalPath + java.io.File.separator
+        if (!file.canonicalPath.startsWith(rootCanonical)) return
+      } else if (file.parentFile?.name != "receipts") {
+        return
+      }
+      file.delete()
     }
   }
 
@@ -924,8 +988,27 @@ class ExpenseRepository(val db: ExpenseDatabase) {
   }
 
   suspend fun logAudit(action: String, entityType: String, entityId: String, summary: String) {
+    val now = System.currentTimeMillis()
     db.auditDao().insertLog(
-      AuditLogEntity(action = action, entityType = entityType, entityId = entityId, summary = summary)
+      AuditLogEntity(
+        action = action,
+        entityType = entityType,
+        entityId = entityId,
+        summary = summary,
+        createdAt = now,
+      )
     )
+    pruneAuditLogs(now)
+  }
+
+  suspend fun pruneAuditLogs(nowMillis: Long = System.currentTimeMillis()) {
+    val cutoff = nowMillis - AUDIT_LOG_MAX_AGE_MS
+    db.auditDao().deleteAuditLogsOlderThan(cutoff)
+    db.auditDao().trimAuditLogsToLimit(AUDIT_LOG_MAX_COUNT)
+  }
+
+  companion object {
+    const val AUDIT_LOG_MAX_AGE_MS = 7L * 24L * 60L * 60L * 1000L
+    const val AUDIT_LOG_MAX_COUNT = 100
   }
 }

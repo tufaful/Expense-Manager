@@ -8,7 +8,7 @@ Thank you for wanting to help improve **Expense Manager**! Because people rely o
 
 1. **Keep It 100% Offline**
    - Do not add `INTERNET` or `ACCESS_NETWORK_STATE` permissions, analytics SDKs, ads, or cloud services.
-   - Keep both the **Full Offline** (`-PocrMode=offline`) and **Lite Play Services** (`-PocrMode=lite`) OCR implementations working cleanly.
+   - Keep the app lightweight: do not bundle heavy ML/OCR libraries or pre-seeded demo transactions.
 2. **Protect Exact Accounting**
    - Never use `Float` or `Double` for storing or calculating money.
    - Store amounts as signed `Long` minor units and use `MoneyMath` (`BigDecimal` with `RoundingMode.HALF_EVEN`) for currency conversion.
@@ -28,11 +28,8 @@ Thank you for wanting to help improve **Expense Manager**! Because people rely o
 Run these commands with **JDK 21** before submitting your pull request:
 
 ```bash
-# Build the default Offline Debug APK
+# Build the lightweight Debug APK
 ./gradlew assembleDebug
-
-# Check that the Lite Play Services OCR mode still compiles
-./gradlew :app:compileDebugKotlin -PocrMode=lite
 
 # Run all accounting, export, security & Robolectric tests
 ./gradlew :app:testDebugUnitTest

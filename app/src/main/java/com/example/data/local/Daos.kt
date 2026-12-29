@@ -177,11 +177,29 @@ interface TransactionDao {
   @Query("SELECT * FROM transaction_attachments")
   suspend fun getAllAttachments(): List<TransactionAttachmentEntity>
 
+  @Query("SELECT * FROM transaction_attachments WHERE transaction_id = :txId ORDER BY created_at ASC")
+  suspend fun getAttachmentsForTransaction(txId: String): List<TransactionAttachmentEntity>
+
+  @Query("SELECT * FROM transaction_attachments WHERE id = :attachmentId LIMIT 1")
+  suspend fun getAttachmentById(attachmentId: String): TransactionAttachmentEntity?
+
+  @Query("SELECT COUNT(*) FROM transaction_attachments WHERE file_path = :filePath")
+  suspend fun countAttachmentsByFilePath(filePath: String): Int
+
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun upsertAttachment(att: TransactionAttachmentEntity)
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun upsertAttachments(atts: List<TransactionAttachmentEntity>)
+
+  @Query("DELETE FROM transaction_attachments WHERE id = :attachmentId")
+  suspend fun deleteAttachmentById(attachmentId: String)
+
+  @Query("DELETE FROM transaction_attachments WHERE transaction_id = :txId AND file_path NOT IN (:keepPaths)")
+  suspend fun deleteAttachmentsNotIn(txId: String, keepPaths: List<String>)
+
+  @Query("DELETE FROM transaction_attachments WHERE transaction_id = :txId")
+  suspend fun deleteAllAttachmentsForTransaction(txId: String)
 
   @Query("SELECT * FROM tags ORDER BY name ASC")
   fun observeTags(): Flow<List<TagEntity>>
@@ -393,10 +411,10 @@ interface PlanningDao {
 
 @Dao
 interface AuditDao {
-  @Query("SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 300")
+  @Query("SELECT * FROM audit_logs ORDER BY created_at DESC, id DESC LIMIT 100")
   fun observeAuditLogs(): Flow<List<AuditLogEntity>>
 
-  @Query("SELECT * FROM audit_logs")
+  @Query("SELECT * FROM audit_logs ORDER BY created_at DESC, id DESC")
   suspend fun getAllAuditLogs(): List<AuditLogEntity>
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -404,6 +422,21 @@ interface AuditDao {
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun upsertLogs(logs: List<AuditLogEntity>)
+
+  @Query("DELETE FROM audit_logs WHERE created_at < :cutoffMillis")
+  suspend fun deleteAuditLogsOlderThan(cutoffMillis: Long): Int
+
+  @Query(
+    """
+    DELETE FROM audit_logs
+    WHERE id NOT IN (
+      SELECT id FROM audit_logs
+      ORDER BY created_at DESC, id DESC
+      LIMIT :maxCount
+    )
+    """
+  )
+  suspend fun trimAuditLogsToLimit(maxCount: Int): Int
 
   @Query("SELECT * FROM backup_history ORDER BY created_at DESC LIMIT 50")
   fun observeBackupHistory(): Flow<List<BackupHistoryEntity>>

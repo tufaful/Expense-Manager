@@ -49,7 +49,6 @@ fun MoreHubScreen(
   val strings = LocalStrings.current
   var showDisplayDialog by remember { mutableStateOf(false) }
   var showLanguageDialog by remember { mutableStateOf(false) }
-  var showClearDemoDialog by remember { mutableStateOf(false) }
 
   val payeeCount = state.lookupItems.count { it.type == "PAYEE" && it.isActive }
   val payerCount = state.lookupItems.count { it.type == "PAYER" && it.isActive }
@@ -208,7 +207,7 @@ fun MoreHubScreen(
       }
     }
 
-    // Group 4: Diagnostics, Demo & About
+    // Group 4: Diagnostics & About
     item {
       IosGroupedSection(
         header = if (state.isBn) "সিস্টেম ও তথ্য" else "Diagnostics & Info",
@@ -222,24 +221,6 @@ fun MoreHubScreen(
           onClick = { onNavigate(SecondaryScreen.DIAGNOSTICS) },
         )
         IosNavigationRow(
-          icon = Icons.Rounded.Dataset,
-          iconBgColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-          title = strings.loadDemoData,
-          trailing = "",
-          modifier = Modifier.testTag("menu_load_demo"),
-          onClick = { vm.loadDemoData() },
-        )
-        IosNavigationRow(
-          icon = Icons.Rounded.DeleteSweep,
-          iconBgColor = MaterialTheme.colorScheme.errorContainer,
-          iconTint = MaterialTheme.colorScheme.error,
-          useTonalIcon = true,
-          title = strings.clearDemoData,
-          trailing = "",
-          modifier = Modifier.testTag("menu_clear_demo"),
-          onClick = { showClearDemoDialog = true },
-        )
-        IosNavigationRow(
           icon = Icons.Rounded.Info,
           iconBgColor = MaterialTheme.colorScheme.surfaceContainerHigh,
           title = strings.aboutTitle,
@@ -249,28 +230,6 @@ fun MoreHubScreen(
         )
       }
     }
-  }
-
-  if (showClearDemoDialog) {
-    AlertDialog(
-      onDismissRequest = { showClearDemoDialog = false },
-      title = { Text(strings.clearDemoData) },
-      text = {
-        Text(
-          if (state.isBn) "শুধু ডেমো ডাটা মুছে ফেলা হবে। আপনার নিজের কোনো হিসাব মুছবে না।"
-          else "Only demo records will be removed. Your own entries stay untouched.",
-        )
-      },
-      confirmButton = {
-        Button(onClick = {
-          vm.clearDemoData()
-          showClearDemoDialog = false
-        }) { Text(strings.delete) }
-      },
-      dismissButton = {
-        TextButton(onClick = { showClearDemoDialog = false }) { Text(strings.cancel) }
-      },
-    )
   }
 
   if (showDisplayDialog) {

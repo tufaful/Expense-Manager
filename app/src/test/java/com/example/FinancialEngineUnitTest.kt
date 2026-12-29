@@ -5,7 +5,6 @@ import com.example.domain.model.TransactionType
 import com.example.domain.service.AnalyticsCalculator
 import com.example.domain.util.DateUtils
 import com.example.domain.util.MoneyMath
-import com.example.domain.util.ReceiptOcrParser
 import com.example.domain.util.VoiceParser
 import org.junit.Assert.*
 import org.junit.Test
@@ -147,27 +146,6 @@ class FinancialEngineUnitTest {
     val bnMul = VoiceParser.parse("বাজার দুই হাজার")
     assertEquals("2000", bnMul.amountInput)
     assertEquals("Food", bnMul.categoryHint)
-  }
-
-  @Test
-  fun receiptOcrParser_extractsMerchantTotalTaxAndDate() {
-    val sample = """
-      Fresh Mart Grocery
-      Date: 2026-12-20 14:35
-      Milk 120.00
-      Bread 60.00
-      Subtotal 180.00
-      VAT 9.00
-      Grand Total 189.00
-    """.trimIndent()
-    val parsed = ReceiptOcrParser.parse(sample)
-    assertEquals("Fresh Mart Grocery", parsed.merchantName)
-    assertEquals("180.00", parsed.subtotalInput)
-    assertEquals("9.00", parsed.taxInput)
-    assertEquals("189.00", parsed.totalAmountInput)
-    assertEquals("2026-12-20", parsed.detectedDateText)
-    assertEquals("14:35", parsed.detectedTimeText)
-    assertTrue(parsed.lineItems.isNotEmpty())
   }
 
   @Test

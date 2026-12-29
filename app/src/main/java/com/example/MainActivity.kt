@@ -397,8 +397,9 @@ private fun ExpenseManagerRoot(vm: MainViewModel, state: MainUiState) {
                 val curDec = state.currencyMap[tx.currencyId]?.decimalPlaces ?: state.baseCurrency.decimalPlaces
                 val destCurDec = tx.destinationAccountId?.let { state.accountMap[it]?.currencyId }?.let { state.currencyMap[it]?.decimalPlaces } ?: curDec
                 val txSplits = state.splitsByTxId[tx.id].orEmpty()
+                val txAtts = state.attachments.filter { it.transactionId == tx.id }
                 editorSeed = TransactionEditorSeed.fromTransaction(
-                  tx, curDec, duplicate = false, splits = txSplits, destDecimals = destCurDec
+                  tx, curDec, duplicate = false, splits = txSplits, destDecimals = destCurDec, attachments = txAtts
                 )
               },
               onExportCsv = { vm.exportCsvAndShare(filteredOnly = true) },
@@ -423,12 +424,14 @@ private fun ExpenseManagerRoot(vm: MainViewModel, state: MainUiState) {
       seed = seed,
       state = state,
       onDismiss = { editorSeed = null },
-      onSave = { id, type, amountMinor, accountId, destAccountId, destAmountMinor, feeMinor, categoryId, subcategoryId, dateMillis, desc, notes, pm, ref, tags, counterparty, status, taxMinor, qty, unit, splits, relId, attPath, attMerchant, rate ->
+      onSave = { id, type, amountMinor, accountId, destAccountId, destAmountMinor, feeMinor, categoryId, subcategoryId, dateMillis, desc, notes, pm, ref, tags, counterparty, status, taxMinor, qty, unit, splits, relId, attPaths, attMerchant, rate ->
         vm.saveTransaction(
           id, type, amountMinor, accountId, destAccountId, destAmountMinor, feeMinor,
           categoryId, subcategoryId, dateMillis, desc, notes, pm, ref, tags,
           counterparty, status, taxMinor, qty, unit, splits,
-          relId, attPath, attMerchant, rate,
+          relId, null, attMerchant, rate,
+          attachmentPaths = attPaths,
+          syncAttachments = true,
         ) { ok -> if (ok) editorSeed = null }
       },
       onDelete = { id -> vm.deleteTransaction(id) },
@@ -452,7 +455,7 @@ private fun ExpenseManagerRoot(vm: MainViewModel, state: MainUiState) {
       onEdit = {
         selectedTx = null
         editorSeed = TransactionEditorSeed.fromTransaction(
-          tx, curDec, duplicate = false, splits = txSplits, destDecimals = destCurDec
+          tx, curDec, duplicate = false, splits = txSplits, destDecimals = destCurDec, attachments = txAtts
         )
       },
       onDuplicate = {
@@ -480,6 +483,9 @@ private fun ExpenseManagerRoot(vm: MainViewModel, state: MainUiState) {
       onDelete = {
         vm.deleteTransaction(tx.id)
         selectedTx = null
+      },
+      onDeleteAttachment = { attId ->
+        vm.deleteAttachment(attId)
       },
     )
   }

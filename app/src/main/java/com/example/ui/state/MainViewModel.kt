@@ -415,18 +415,6 @@ class MainViewModel(
     }
   }
 
-  fun loadDemoData() = viewModelScope.launch {
-    repository.loadDemoData()
-    refreshWidgets()
-    showToast(if (uiState.value.isBn) "ডেমো ডাটা যুক্ত হয়েছে" else "Demo data loaded")
-  }
-
-  fun clearDemoData() = viewModelScope.launch {
-    repository.clearDemoData()
-    refreshWidgets()
-    showToast(if (uiState.value.isBn) "ডেমো ডাটা মুছে ফেলা হয়েছে" else "Demo data cleared")
-  }
-
   private fun refreshWidgets() {
     runCatching { WidgetUpdater.refreshAll(appContext) }
   }
@@ -609,6 +597,8 @@ class MainViewModel(
     attachmentPath: String? = null,
     attachmentMerchant: String = "",
     overrideRate: String? = null,
+    attachmentPaths: List<String> = emptyList(),
+    syncAttachments: Boolean = false,
     onDone: (Boolean) -> Unit = {},
   ) = viewModelScope.launch {
     val res = repository.saveTransaction(
@@ -616,6 +606,7 @@ class MainViewModel(
       categoryId, subcategoryId, dateMillis, description, notes, paymentMethod, reference, tags,
       counterparty, status, taxMinor, quantity, unit, splits,
       relatedTransactionId, attachmentPath, attachmentMerchant, overrideRate,
+      attachmentPaths, syncAttachments,
     )
     if (res.isSuccess) {
       refreshWidgets()
@@ -625,6 +616,18 @@ class MainViewModel(
       showToast(res.exceptionOrNull()?.message ?: "Error saving transaction")
       onDone(false)
     }
+  }
+
+  fun deleteAttachment(attachmentId: String) = viewModelScope.launch {
+    val receiptsDir = java.io.File(appContext.filesDir, "receipts")
+    val res = repository.deleteAttachment(attachmentId, receiptsDir)
+    showToast(
+      if (res.isSuccess) {
+        if (uiState.value.isBn) "রিসিপ্ট মুছে ফেলা হয়েছে" else "Receipt removed"
+      } else {
+        res.exceptionOrNull()?.message ?: "Error"
+      }
+    )
   }
 
   fun reverseTransaction(id: String) = viewModelScope.launch {

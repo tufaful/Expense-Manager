@@ -18,14 +18,14 @@ This guide walks you through everything you need to get started and manage your 
   - Tap any transaction row in that list to open its editor directly.
   - Export complete **CSV**, **Excel (`.xlsx`)**, or **PDF** reports—or print straight from your phone—with Summary KPIs, Grouped Breakdowns, and all 26 transaction columns including splits.
 - **Undo Mistakes & Recover From Trash:** Deleted transactions move to Trash instead of disappearing right away. Tap **Undo** on the message bar or open the Trash icon in Ledger to restore items (with their original balance signs intact) or delete them permanently.
-- **Scan Receipts & Speak Entries:**
-  - Tap the camera or gallery button (Android's zero-permission Photo Picker) to attach a receipt and scan text automatically.
-    - *Full Offline build*: Scans instantly on your device with no internet needed.
-    - *Lite Play Services build*: On your very first scan, Google Play Services downloads the OCR module automatically; if you are offline, your receipt photo stays safely attached with a **Retry** button so you can scan later.
-  - Always double-check scanned amounts before saving (especially on handwritten or Bengali receipts).
+- **Attach Multiple Receipts, View & Speak Entries:**
+  - Tap the camera or gallery button (Android's zero-permission Photo Picker) to attach **up to 10 receipt photos** at once per transaction.
+  - Tap `×` on any thumbnail while editing (or delete from the transaction detail view) to remove a receipt cleanly.
+  - Tap any attached receipt photo to open the full-screen **swipeable pinch-to-zoom viewer**. All receipts stay stored privately inside the app.
   - Tap **Voice** to dictate entries naturally, such as `"Food 250 lunch yesterday bkash"` or `"বাজার দুই হাজার"`.
-- **Customize Lists, Lock Your App & Back Up Your Data:**
-  - Manage your Payment Methods, Payees/Payers, and Statuses under **More → Lookups**.
+- **Clean Start, Audit Log, App Lock & Backups:**
+  - The app starts completely clean with **no demo data** (only starter currencies, categories, payment methods, and statuses).
+  - Manage your Payment Methods, Payees/Payers, and Statuses under **More → Lookups**, and inspect recent activity in **More → Audit Log** (kept automatically to the **latest 7 days or 100 entries**).
   - Protect your records with a PIN and fingerprint/face unlock under **More → Security**.
   - Create password-protected **AES-256-GCM** backups (`.emzip`, including your receipt photos) under **More → Backup & Restore** whenever you switch phones or want an extra safety copy.
 
@@ -49,13 +49,13 @@ This guide walks you through everything you need to get started and manage your 
   - তালিকা থেকে যেকোনো লেনদেনে ট্যাপ করলে সরাসরি এডিটর ওপেন হবে।
   - সামারি, গ্রুপ বিশ্লেষণ ও সম্পূর্ণ ২৬ কলামের লেনদেনসহ **CSV**, **Excel (`.xlsx`)** ও **PDF** এক্সপোর্ট করুন অথবা সরাসরি প্রিন্ট করুন।
 - **ভুল হলে ফিরিয়ে আনুন (Undo ও ট্র্যাশ):** মুছে ফেলা লেনদেন সাথে সাথে হারিয়ে না গিয়ে ট্র্যাশে জমা থাকে। স্ন্যাকবার থেকে **পূর্বাবস্থায় ফেরান** অথবা লেজারের ট্র্যাশ আইকন থেকে সেটি আগের সঠিক ব্যালেন্স চিহ্নসহ রিস্টোর করুন কিংবা স্থায়ীভাবে মুছে ফেলুন।
-- **রসিদ স্ক্যান ও ভয়েস এন্ট্রি:**
-  - ক্যামেরা বা গ্যালারি (Android Photo Picker — আলাদা কোনো স্টোরেজ পারমিশন লাগে না) থেকে রসিদ যুক্ত করুন।
-    - *Full Offline সংস্করণ*: ইন্টারনেট ছাড়াই তাৎক্ষণিকভাবে ফোনেই রসিদ স্ক্যান করে।
-    - *Lite Play Services সংস্করণ*: প্রথমবার স্ক্যানের সময় Google Play Services স্বয়ংক্রিয়ভাবে OCR মডেল ডাউনলোড করে নেয়; ইন্টারনেট না থাকলে আপনার রসিদের ছবিটি নিরাপদে সংরক্ষিত থাকে এবং পরে **পুনরায় চেষ্টা** বোতামে চাপ দিয়ে স্ক্যান করতে পারবেন।
-  - সংরক্ষণের আগে স্ক্যান করা টাকার অঙ্ক অবশ্যই যাচাই করে নিন (বিশেষ করে হাতে লেখা বা বাংলা রসিদের ক্ষেত্রে)।
+- **একাধিক রসিদ যুক্ত, ভিউ ও ভয়েস এন্ট্রি:**
+  - ক্যামেরা বা গ্যালারি (Android Photo Picker — আলাদা কোনো স্টোরেজ পারমিশন লাগে না) থেকে একসাথে **সর্বোচ্চ ১০টি রসিদের ছবি** যুক্ত করুন।
+  - এডিট করার সময় যেকোনো থাম্বনেইলের `×` বোতামে চাপ দিয়ে (অথবা বিস্তারিত ভিউ থেকে মুছে) অনায়াসে রসিদ বাদ দিন।
+  - সংযুক্ত যেকোনো রসিদে ট্যাপ করলে ফুল-স্ক্রিন **জুম ও সোয়াইপযোগ্য ভিউয়ার** খুলবে। সব ছবি ফোনের প্রাইভেট স্টোরেজে নিরাপদে থাকে।
   - ভয়েস বাটনে ট্যাপ করে সহজেই বলুন, যেমন: `"বাজার দুই হাজার"` বা `"বেতন ৩৫০০০"`।
-- **কাস্টম তালিকা, নিরাপত্তা ও ব্যাকআপ:**
-  - **আরও → লুকআপ** থেকে আপনার পেমেন্ট মাধ্যম, প্রাপক/প্রদানকারী ও স্ট্যাটাস সাজিয়ে নিন।
+- **পরিষ্কার শুরু, অডিট লগ, নিরাপত্তা ও ব্যাকআপ:**
+  - অ্যাপটি কোনো **ডেমো ডাটা ছাড়াই** সম্পূর্ণ পরিষ্কারভাবে শুরু হয় (শুধু প্রয়োজনীয় মুদ্রা, ক্যাটাগরি, পেমেন্ট মাধ্যম ও স্ট্যাটাস থাকে)।
+  - **আরও → লুকআপ** থেকে আপনার পেমেন্ট মাধ্যম, প্রাপক/প্রদানকারী ও স্ট্যাটাস সাজিয়ে নিন এবং **আরও → অডিট লগ**-এ সাম্প্রতিক পরিবর্তন দেখুন (স্বয়ংক্রিয়ভাবে **সর্বোচ্চ ৭ দিন বা ১০০টি এন্ট্রি** সংরক্ষিত থাকে)।
   - **আরও → নিরাপত্তা** থেকে পিন লক ও ফিঙ্গারপ্রিন্ট/ফেস আনলক চালু করুন।
   - ফোন বদলানোর আগে বা অতিরিক্ত নিরাপত্তার জন্য **আরও → ব্যাকআপ ও রিস্টোর** থেকে পাসওয়ার্ড দিয়ে **AES-256-GCM** এনক্রিপ্টেড `.emzip` ব্যাকআপ (রসিদের ছবিসহ) তৈরি ও পুনরুদ্ধার করুন।

@@ -32,7 +32,7 @@ class TransactionEditorSnapshotTest {
     unit = "PCS",
     dateMillis = 1_700_000_000_000L,
     merchantName = "",
-    receiptPath = null,
+    receiptPaths = emptyList(),
     splitMode = false,
     splitDrafts = listOf(SplitDraft(), SplitDraft()),
   )
@@ -52,7 +52,9 @@ class TransactionEditorSnapshotTest {
     assertTrue(initial.copy(dateMillis = initial.dateMillis + 60_000L).hasChangesComparedTo(initial, copiedFromExisting = false))
     assertTrue(initial.copy(type = TransactionType.INCOME).hasChangesComparedTo(initial, copiedFromExisting = false))
     assertTrue(initial.copy(notes = "Lunch").hasChangesComparedTo(initial, copiedFromExisting = false))
-    assertTrue(initial.copy(receiptPath = "/tmp/r.jpg").hasChangesComparedTo(initial, copiedFromExisting = false))
+    assertTrue(initial.copy(receiptPaths = listOf("/tmp/r1.jpg", "/tmp/r2.jpg")).hasChangesComparedTo(initial, copiedFromExisting = false))
+    val withReceipt = initial.copy(receiptPaths = listOf("/tmp/r1.jpg"))
+    assertTrue(withReceipt.copy(receiptPaths = emptyList()).hasChangesComparedTo(withReceipt, copiedFromExisting = false))
     assertTrue(
       initial.copy(
         splitMode = true,

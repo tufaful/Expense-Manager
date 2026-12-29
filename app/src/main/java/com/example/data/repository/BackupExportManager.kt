@@ -108,6 +108,7 @@ class BackupExportManager(private val context: Context, private val repository: 
       val rules = db.planningDao().getAllRecurringRules()
       val occs = db.planningDao().getAllOccurrences()
       val events = db.planningDao().getAllFinancialEvents()
+      repository.pruneAuditLogs()
       val logs = db.auditDao().getAllAuditLogs()
 
       root.put("currencies", JSONArray().apply {

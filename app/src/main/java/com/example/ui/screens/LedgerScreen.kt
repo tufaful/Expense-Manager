@@ -3,11 +3,14 @@ package com.example.ui.screens
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -18,6 +21,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -36,6 +40,7 @@ import com.example.domain.util.DateUtils
 import com.example.domain.util.MoneyMath
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.MiuiCard
+import com.example.ui.components.ReceiptViewerDialog
 import com.example.ui.components.TransactionRow
 import com.example.ui.components.formatMoney
 import com.example.ui.state.MainUiState
@@ -578,6 +583,7 @@ fun TransactionDetailSheet(
   onRefund: () -> Unit,
   onReverse: () -> Unit,
   onDelete: () -> Unit,
+  onDeleteAttachment: ((String) -> Unit)? = null,
 ) {
   val strings = LocalStrings.current
   val colors = FinanceTheme.colors
@@ -589,6 +595,8 @@ fun TransactionDetailSheet(
   val acc = state.accountMap[tx.accountId]
   val destAcc = tx.destinationAccountId?.let { state.accountMap[it] }
   var confirmDelete by remember { mutableStateOf(false) }
+  var receiptViewerIndex by remember { mutableStateOf<Int?>(null) }
+  var pendingDeleteAttachment by remember { mutableStateOf<TransactionAttachmentEntity?>(null) }
 
   val metadataRows = buildList {
     add(strings.date to "${DateUtils.formatShortDate(tx.transactionDate, state.isBn)} • ${DateUtils.formatTime(tx.transactionDate, state.useBnDigits)}")
@@ -666,20 +674,180 @@ fun TransactionDetailSheet(
       val receiptsRoot = remember(context) {
         File(context.filesDir, "receipts").canonicalPath + File.separator
       }
-      attachments.forEach { att ->
-        val file = File(att.filePath)
-        val isSafe = runCatching { file.canonicalPath.startsWith(receiptsRoot) }.getOrDefault(false)
-        if (isSafe && file.exists()) {
-          AsyncImage(
-            model = Uri.fromFile(file),
-            contentDescription = "Receipt photo",
-            contentScale = ContentScale.Crop,
+      val safeAttachments = remember(attachments, receiptsRoot) {
+        attachments.filter { att ->
+          val file = File(att.filePath)
+          runCatching { file.canonicalPath.startsWith(receiptsRoot) }.getOrDefault(false) && file.exists()
+        }
+      }
+      if (safeAttachments.isNotEmpty()) {
+        Text(
+          text = if (state.isBn) "রিসিপ্ট (${safeAttachments.size})" else "Receipts (${safeAttachments.size})",
+          style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (safeAttachments.size == 1) {
+          val att = safeAttachments.first()
+          Box(
             modifier = Modifier
               .fillMaxWidth()
-              .height(180.dp)
-              .clip(RoundedCornerShape(14.dp)),
+              .height(190.dp)
+              .clip(RoundedCornerShape(14.dp))
+              .clickable { receiptViewerIndex = 0 }
+              .testTag("detail_receipt_0"),
+          ) {
+            AsyncImage(
+              model = Uri.fromFile(File(att.filePath)),
+              contentDescription = if (state.isBn) "রিসিপ্ট বড় করে দেখুন" else "View receipt full screen",
+              contentScale = ContentScale.Crop,
+              modifier = Modifier.fillMaxSize(),
+            )
+            if (onDeleteAttachment != null) {
+              IconButton(
+                onClick = { pendingDeleteAttachment = att },
+                modifier = Modifier
+                  .align(Alignment.TopEnd)
+                  .padding(4.dp)
+                  .testTag("detail_receipt_delete_0"),
+              ) {
+                Box(
+                  contentAlignment = Alignment.Center,
+                  modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.62f)),
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = if (state.isBn) "রিসিপ্ট মুছুন" else "Remove receipt",
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp),
+                  )
+                }
+              }
+            }
+            Box(
+              modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(8.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(Color.Black.copy(alpha = 0.58f))
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+              Text(
+                text = if (state.isBn) "বড় করে দেখুন" else "Tap to zoom",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White,
+              )
+            }
+          }
+        } else {
+          LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            itemsIndexed(safeAttachments, key = { _, att -> att.id }) { idx, att ->
+              Box(
+                modifier = Modifier
+                  .size(156.dp)
+                  .clip(RoundedCornerShape(14.dp))
+                  .clickable { receiptViewerIndex = idx }
+                  .testTag("detail_receipt_$idx"),
+              ) {
+                AsyncImage(
+                  model = Uri.fromFile(File(att.filePath)),
+                  contentDescription = if (state.isBn) "রিসিপ্ট ${idx + 1} বড় করে দেখুন" else "View receipt ${idx + 1} full screen",
+                  contentScale = ContentScale.Crop,
+                  modifier = Modifier.fillMaxSize(),
+                )
+                Box(
+                  modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(6.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color.Black.copy(alpha = 0.6f))
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                  Text(
+                    text = "${idx + 1}/${safeAttachments.size}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = Color.White,
+                  )
+                }
+                if (onDeleteAttachment != null) {
+                  IconButton(
+                    onClick = { pendingDeleteAttachment = att },
+                    modifier = Modifier
+                      .align(Alignment.TopEnd)
+                      .testTag("detail_receipt_delete_$idx"),
+                  ) {
+                    Box(
+                      contentAlignment = Alignment.Center,
+                      modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.62f)),
+                    ) {
+                      Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = if (state.isBn) "রিসিপ্ট মুছুন" else "Remove receipt",
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp),
+                      )
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+
+      receiptViewerIndex?.let { startIdx ->
+        if (safeAttachments.isNotEmpty()) {
+          ReceiptViewerDialog(
+            paths = safeAttachments.map { it.filePath },
+            initialIndex = startIdx,
+            isBn = state.isBn,
+            onDismiss = { receiptViewerIndex = null },
+            onRemoveAt = if (onDeleteAttachment != null) { removeIdx ->
+              safeAttachments.getOrNull(removeIdx)?.let { pendingDeleteAttachment = it }
+            } else null,
           )
         }
+      }
+
+      pendingDeleteAttachment?.let { att ->
+        AlertDialog(
+          onDismissRequest = { pendingDeleteAttachment = null },
+          title = { Text(if (state.isBn) "রিসিপ্ট মুছবেন?" else "Remove receipt?") },
+          text = {
+            Text(
+              if (state.isBn) "এই সংযুক্ত রিসিপ্টটি লেনদেন থেকে স্থায়ীভাবে মুছে যাবে।"
+              else "This attached receipt photo will be permanently removed from the transaction."
+            )
+          },
+          confirmButton = {
+            TextButton(
+              onClick = {
+                onDeleteAttachment?.invoke(att.id)
+                pendingDeleteAttachment = null
+                if (safeAttachments.size <= 1) receiptViewerIndex = null
+              },
+              modifier = Modifier.heightIn(min = 48.dp).testTag("detail_receipt_delete_confirm"),
+            ) {
+              Text(strings.delete, color = MaterialTheme.colorScheme.error)
+            }
+          },
+          dismissButton = {
+            TextButton(
+              onClick = { pendingDeleteAttachment = null },
+              modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+              Text(strings.cancel)
+            }
+          },
+        )
       }
 
       // Split Breakdown (when transaction has multiple category lines)
