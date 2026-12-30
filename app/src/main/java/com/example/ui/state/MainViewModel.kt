@@ -68,6 +68,9 @@ data class MainUiState(
   val notificationsEnabled: Boolean = true,
   val outboxCount: Int = 0,
   val lastDeletedTxId: String? = null,
+  val undoTxIds: List<String> = emptyList(),
+  val isExporting: Boolean = false,
+  val isBackingUp: Boolean = false,
   val isLocked: Boolean = false,
   val pinLockoutRemainingSeconds: Long = 0L,
   val toastMessage: String? = null,
@@ -146,6 +149,9 @@ private data class MetaBundle(
   val toast: String?,
   val notifEnabled: Boolean,
   val lastDeletedId: String?,
+  val undoTxIds: List<String>,
+  val isExporting: Boolean,
+  val isBackingUp: Boolean,
   val dashboardAccountId: String?,
   val reportFilter: ReportFilterState,
 )
@@ -164,6 +170,9 @@ class MainViewModel(
   private val lockOverride = MutableStateFlow<Boolean?>(null)
   private val toastFlow = MutableStateFlow<String?>(null)
   private val lastDeletedId = MutableStateFlow<String?>(null)
+  private val undoTxIdsFlow = MutableStateFlow<List<String>>(emptyList())
+  private val isExportingFlow = MutableStateFlow(false)
+  private val isBackingUpFlow = MutableStateFlow(false)
   private val outboxCount = MutableStateFlow(0)
   private val failedPinAttempts = MutableStateFlow(0)
   private val pinLockoutUntilMillis = MutableStateFlow(0L)
@@ -231,6 +240,9 @@ class MainViewModel(
     toastFlow,
     prefsStore.notificationsEnabled,
     lastDeletedId,
+    undoTxIdsFlow,
+    isExportingFlow,
+    isBackingUpFlow,
     dashboardAccountId,
     reportFilterFlow,
   ) { arr ->
@@ -244,8 +256,11 @@ class MainViewModel(
       toast = arr[5] as String?,
       notifEnabled = arr[6] as Boolean,
       lastDeletedId = arr[7] as String?,
-      dashboardAccountId = arr[8] as String?,
-      reportFilter = arr[9] as ReportFilterState,
+      undoTxIds = arr[8] as List<String>,
+      isExporting = arr[9] as Boolean,
+      isBackingUp = arr[10] as Boolean,
+      dashboardAccountId = arr[11] as String?,
+      reportFilter = arr[12] as ReportFilterState,
     )
   }
 
@@ -258,7 +273,7 @@ class MainViewModel(
     val baseCur = currencyMap[settings.baseCurrencyId] ?: core.currencies.firstOrNull { it.isBase } ?: DefaultSeeder.defaultCurrencies.first()
     val balances = AnalyticsCalculator.computeAllAccountBalances(core.accounts, txb.ledger)
     val rateLookup: (String, String) -> String? = { from, to ->
-      core.rates.firstOrNull { it.fromCurrencyId == from && it.toCurrencyId == to }?.rate
+      AnalyticsCalculator.resolveRate(from, to, core.rates, baseCur.id)
     }
     val totalNetWorth = AnalyticsCalculator.computeTotalNetWorthBase(core.accounts, balances, currencyMap, baseCur, rateLookup)
     val txRunningBalances = AnalyticsCalculator.computeLedgerRunningBalances(
@@ -403,7 +418,11 @@ class MainViewModel(
       notificationsEnabled = meta.notifEnabled,
       outboxCount = outbox,
       lastDeletedTxId = meta.lastDeletedId,
+      undoTxIds = meta.undoTxIds,
+      isExporting = meta.isExporting,
+      isBackingUp = meta.isBackingUp,
       isLocked = effectiveLocked,
+      pinLockoutRemainingSeconds = pinLockoutRemainingSeconds(),
       toastMessage = meta.toast,
     )
   }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), MainUiState())
@@ -412,6 +431,12 @@ class MainViewModel(
     viewModelScope.launch {
       repository.ensureSeeded()
       outboxCount.value = runCatching { repository.getOutboxCount() }.getOrDefault(0)
+      runCatching { prefsStore.getPinLockoutState() }.getOrNull()?.let { (attempts, until) ->
+        if (until > System.currentTimeMillis() || attempts > 0) {
+          failedPinAttempts.value = attempts
+          pinLockoutUntilMillis.value = until
+        }
+      }
     }
   }
 
@@ -419,9 +444,20 @@ class MainViewModel(
     runCatching { WidgetUpdater.refreshAll(appContext) }
   }
 
-  fun showToast(msg: String) { toastFlow.value = msg }
+  fun showToast(msg: String) {
+    undoTxIdsFlow.value = emptyList()
+    toastFlow.value = msg
+  }
+  private fun showUndoToast(msg: String, ids: List<String>) {
+    undoTxIdsFlow.value = ids
+    toastFlow.value = msg
+  }
   fun clearToast() { toastFlow.value = null }
-  fun clearLastDeleted() { lastDeletedId.value = null }
+  fun clearLastDeleted() {
+    lastDeletedId.value = null
+    undoTxIdsFlow.value = emptyList()
+  }
+  fun clearUndoTxIds() { undoTxIdsFlow.value = emptyList() }
 
   fun setDashboardAccount(accountId: String?) {
     dashboardAccountId.value = accountId
@@ -472,11 +508,11 @@ class MainViewModel(
   }
 
   fun pinLockoutRemainingSeconds(): Long {
-    val rem = (pinLockoutUntilMillis.value - System.currentTimeMillis()) / 1000L
-    return if (rem > 0L) rem else 0L
+    val remMillis = pinLockoutUntilMillis.value - System.currentTimeMillis()
+    return if (remMillis > 0L) (remMillis + 999L) / 1000L else 0L
   }
 
-  fun unlockWithPin(pin: String): Boolean {
+  private fun checkPinWithLockout(pin: String, unlockOnSuccess: Boolean): Boolean {
     if (pinLockoutRemainingSeconds() > 0L) return false
     val s = uiState.value.settings
     if (!s.pinEnabled) return true
@@ -486,35 +522,51 @@ class MainViewModel(
     if (ok) {
       failedPinAttempts.value = 0
       pinLockoutUntilMillis.value = 0L
-      lockOverride.value = false
+      if (unlockOnSuccess) lockOverride.value = false
+      viewModelScope.launch { runCatching { prefsStore.clearPinLockoutState() } }
     } else {
       val attempts = failedPinAttempts.value + 1
       failedPinAttempts.value = attempts
-      if (attempts >= 5) {
+      val until = if (attempts >= 5) {
         val penaltySec = (30L * (1L shl (attempts - 5).coerceAtMost(3))).coerceAtMost(300L)
-        pinLockoutUntilMillis.value = System.currentTimeMillis() + penaltySec * 1000L
+        System.currentTimeMillis() + penaltySec * 1000L
+      } else {
+        0L
       }
+      if (until > 0L) pinLockoutUntilMillis.value = until
+      viewModelScope.launch { runCatching { prefsStore.savePinLockoutState(attempts, until) } }
     }
     return ok
   }
+
+  fun unlockWithPin(pin: String): Boolean = checkPinWithLockout(pin, unlockOnSuccess = true)
 
   fun unlockBiometricSuccess() {
     failedPinAttempts.value = 0
     pinLockoutUntilMillis.value = 0L
     lockOverride.value = false
+    viewModelScope.launch { runCatching { prefsStore.clearPinLockoutState() } }
   }
   fun lockNow() { if (uiState.value.settings.pinEnabled) lockOverride.value = true }
 
   fun setPin(pin: String) = viewModelScope.launch {
     val (hash, salt) = SecurityManager.hashPin(pin)
     repository.updateSettings { it.copy(pinEnabled = true, pinHash = hash, pinSalt = salt) }
+    failedPinAttempts.value = 0
+    pinLockoutUntilMillis.value = 0L
+    runCatching { prefsStore.clearPinLockoutState() }
     lockOverride.value = false
     repository.logAudit("SECURITY", "PIN", "app", "Updated app PIN")
     showToast(if (uiState.value.isBn) "পিন সক্রিয় করা হয়েছে" else "App PIN enabled")
   }
 
+  fun verifyCurrentPin(pin: String): Boolean = checkPinWithLockout(pin, unlockOnSuccess = false)
+
   fun disablePin() = viewModelScope.launch {
     repository.updateSettings { it.copy(pinEnabled = false, pinHash = null, pinSalt = null, biometricEnabled = false) }
+    failedPinAttempts.value = 0
+    pinLockoutUntilMillis.value = 0L
+    runCatching { prefsStore.clearPinLockoutState() }
     lockOverride.value = false
     repository.logAudit("SECURITY", "PIN", "app", "Disabled app PIN")
     showToast(if (uiState.value.isBn) "পিন বন্ধ করা হয়েছে" else "App PIN disabled")
@@ -532,8 +584,15 @@ class MainViewModel(
     refreshWidgets()
   }
 
-  fun setLanguage(code: String) = viewModelScope.launch { repository.updateSettings { it.copy(language = code) } }
-  fun setBengaliDigits(enabled: Boolean) = viewModelScope.launch { repository.updateSettings { it.copy(useBengaliDigits = enabled) } }
+  fun setLanguage(code: String) = viewModelScope.launch {
+    repository.updateSettings { it.copy(language = code) }
+    refreshWidgets()
+  }
+
+  fun setBengaliDigits(enabled: Boolean) = viewModelScope.launch {
+    repository.updateSettings { it.copy(useBengaliDigits = enabled) }
+    refreshWidgets()
+  }
   fun setThemeMode(mode: String) = viewModelScope.launch { repository.updateSettings { it.copy(themeMode = mode) } }
   fun setPrimaryAccent(accent: String) = viewModelScope.launch { repository.updateSettings { it.copy(primaryAccent = accent) } }
   fun setWidgetOrder(order: String) = viewModelScope.launch { repository.updateSettings { it.copy(widgetOrder = order) } }
@@ -613,7 +672,7 @@ class MainViewModel(
       showToast(if (uiState.value.isBn) "লেনদেন সংরক্ষিত হয়েছে" else "Transaction saved")
       onDone(true)
     } else {
-      showToast(res.exceptionOrNull()?.message ?: "Error saving transaction")
+      showToast(res.exceptionOrNull()?.message ?: if (uiState.value.isBn) "লেনদেন সংরক্ষণে ত্রুটি হয়েছে" else "Error saving transaction")
       onDone(false)
     }
   }
@@ -625,7 +684,7 @@ class MainViewModel(
       if (res.isSuccess) {
         if (uiState.value.isBn) "রিসিপ্ট মুছে ফেলা হয়েছে" else "Receipt removed"
       } else {
-        res.exceptionOrNull()?.message ?: "Error"
+        res.exceptionOrNull()?.message ?: if (uiState.value.isBn) "একটি ত্রুটি ঘটেছে" else "Error"
       }
     )
   }
@@ -635,40 +694,91 @@ class MainViewModel(
     if (res.isSuccess) refreshWidgets()
     showToast(if (res.isSuccess) {
       if (uiState.value.isBn) "রিভার্স এন্ট্রি তৈরি হয়েছে" else "Transaction reversed"
-    } else res.exceptionOrNull()?.message ?: "Error")
+    } else res.exceptionOrNull()?.message ?: if (uiState.value.isBn) "একটি ত্রুটি ঘটেছে" else "Error")
   }
 
   fun deleteTransaction(id: String) = viewModelScope.launch {
     repository.softDeleteTransaction(id)
     lastDeletedId.value = id
     refreshWidgets()
-    showToast(if (uiState.value.isBn) "লেনদেন ট্র্যাশে সরানো হয়েছে" else "Moved to Trash")
+    showUndoToast(
+      if (uiState.value.isBn) "লেনদেন ট্র্যাশে সরানো হয়েছে" else "Moved to Trash",
+      listOf(id),
+    )
   }
 
   fun bulkDeleteTransactions(ids: Set<String>) = viewModelScope.launch {
-    ids.forEach { repository.softDeleteTransaction(it) }
+    if (ids.isEmpty()) return@launch
+    val list = ids.toList()
+    list.forEach { repository.softDeleteTransaction(it) }
+    lastDeletedId.value = list.firstOrNull()
     refreshWidgets()
-    showToast(if (uiState.value.isBn) "${ids.size}টি লেনদেন ট্র্যাশে সরানো হয়েছে" else "${ids.size} moved to Trash")
+    showUndoToast(
+      if (uiState.value.isBn) "${list.size}টি লেনদেন ট্র্যাশে সরানো হয়েছে" else "${list.size} moved to Trash",
+      list,
+    )
   }
 
   fun restoreTransaction(id: String) = viewModelScope.launch {
     val res = repository.restoreTransaction(id)
     if (res.isSuccess) {
       if (lastDeletedId.value == id) lastDeletedId.value = null
+      undoTxIdsFlow.value = undoTxIdsFlow.value - id
       refreshWidgets()
       showToast(if (uiState.value.isBn) "লেনদেন পুনরুদ্ধার হয়েছে" else "Transaction restored")
-    } else showToast(res.exceptionOrNull()?.message ?: "Restore failed")
+    } else showToast(res.exceptionOrNull()?.message ?: if (uiState.value.isBn) "পুনরুদ্ধার ব্যর্থ হয়েছে" else "Restore failed")
+  }
+
+  fun restoreTransactions(ids: List<String>) = viewModelScope.launch {
+    if (ids.isEmpty()) return@launch
+    var restored = 0
+    ids.forEach { id ->
+      if (repository.restoreTransaction(id).isSuccess) restored++
+    }
+    lastDeletedId.value = null
+    undoTxIdsFlow.value = emptyList()
+    refreshWidgets()
+    showToast(
+      if (restored > 0) {
+        if (uiState.value.isBn) "${restored}টি লেনদেন পুনরুদ্ধার হয়েছে" else "$restored transaction(s) restored"
+      } else {
+        if (uiState.value.isBn) "পুনরুদ্ধার ব্যর্থ হয়েছে" else "Restore failed"
+      }
+    )
   }
 
   fun permanentlyDeleteTransaction(id: String) = viewModelScope.launch {
-    repository.permanentlyDeleteTransaction(id)
+    val receiptsDir = java.io.File(appContext.filesDir, "receipts")
+    repository.permanentlyDeleteTransaction(id, receiptsDir)
     showToast(if (uiState.value.isBn) "স্থায়ীভাবে মুছে ফেলা হয়েছে" else "Deleted permanently")
   }
 
-  fun saveAccount(account: AccountEntity) = viewModelScope.launch {
-    repository.saveAccount(account)
-    refreshWidgets()
-    showToast(if (uiState.value.isBn) "অ্যাকাউন্ট সংরক্ষিত" else "Account saved")
+  fun emptyTrash() = viewModelScope.launch {
+    val receiptsDir = java.io.File(appContext.filesDir, "receipts")
+    val deletedCount = repository.emptyTrash(receiptsDir)
+    if (deletedCount > 0) {
+      lastDeletedId.value = null
+      undoTxIdsFlow.value = emptyList()
+      refreshWidgets()
+      showToast(if (uiState.value.isBn) "ট্র্যাশ খালি করা হয়েছে (${deletedCount}টি)" else "Emptied Trash ($deletedCount)")
+    }
+  }
+
+  fun saveAccount(account: AccountEntity, onDone: (Boolean) -> Unit = {}) = viewModelScope.launch {
+    val res = repository.saveAccount(account)
+    if (res.isSuccess) {
+      refreshWidgets()
+      showToast(if (uiState.value.isBn) "অ্যাকাউন্ট সংরক্ষিত" else "Account saved")
+      onDone(true)
+    } else {
+      val msg = if (uiState.value.isBn) {
+        "লেনদেন থাকায় অ্যাকাউন্টের মুদ্রা পরিবর্তন করা যাবে না"
+      } else {
+        res.exceptionOrNull()?.message ?: "Could not save account"
+      }
+      showToast(msg)
+      onDone(false)
+    }
   }
 
   fun setDefaultAccount(accountId: String?) = viewModelScope.launch {
@@ -682,7 +792,7 @@ class MainViewModel(
       }
       showToast(msg)
     } else {
-      showToast(res.exceptionOrNull()?.message ?: "Error")
+      showToast(res.exceptionOrNull()?.message ?: if (uiState.value.isBn) "একটি ত্রুটি ঘটেছে" else "Error")
     }
   }
 
@@ -700,7 +810,7 @@ class MainViewModel(
     showToast(when (res.getOrNull()) {
       "ARCHIVED" -> if (uiState.value.isBn) "লেনদেন থাকায় আর্কাইভ করা হয়েছে" else "Archived (contains transactions)"
       "DELETED" -> if (uiState.value.isBn) "অ্যাকাউন্ট মুছে ফেলা হয়েছে" else "Account deleted"
-      else -> res.exceptionOrNull()?.message ?: "Error"
+      else -> res.exceptionOrNull()?.message ?: if (uiState.value.isBn) "একটি ত্রুটি ঘটেছে" else "Error"
     })
   }
 
@@ -715,7 +825,7 @@ class MainViewModel(
     if (res.isSuccess) refreshWidgets()
     showToast(if (res.isSuccess) {
       if (uiState.value.isBn) "ব্যালেন্স সমন্বয় সম্পন্ন" else "Balance reconciled"
-    } else res.exceptionOrNull()?.message ?: "Error")
+    } else res.exceptionOrNull()?.message ?: if (uiState.value.isBn) "একটি ত্রুটি ঘটেছে" else "Error")
   }
 
   fun saveCategory(category: CategoryEntity, onDone: (Boolean) -> Unit = {}) = viewModelScope.launch {
@@ -724,7 +834,7 @@ class MainViewModel(
       showToast(if (uiState.value.isBn) "ক্যাটাগরি সংরক্ষিত" else "Category saved")
       onDone(true)
     } else {
-      showToast(res.exceptionOrNull()?.message ?: "Invalid hierarchy")
+      showToast(res.exceptionOrNull()?.message ?: if (uiState.value.isBn) "অবৈধ ক্যাটাগরি বিন্যাস" else "Invalid hierarchy")
       onDone(false)
     }
   }
@@ -732,7 +842,7 @@ class MainViewModel(
   fun archiveCategory(id: String, active: Boolean) = viewModelScope.launch { repository.archiveCategory(id, active) }
   fun deleteOrReassignCategory(id: String, reassignToId: String?) = viewModelScope.launch {
     val res = repository.deleteOrReassignCategory(id, reassignToId)
-    showToast(res.getOrNull() ?: res.exceptionOrNull()?.message ?: "Done")
+    showToast(res.getOrNull() ?: res.exceptionOrNull()?.message ?: if (uiState.value.isBn) "সম্পন্ন" else "Done")
   }
 
   fun saveCurrency(currency: CurrencyEntity, makeBase: Boolean) = viewModelScope.launch {
@@ -764,12 +874,18 @@ class MainViewModel(
     showToast(if (uiState.value.isBn) "সঞ্চয় লক্ষ্য সংরক্ষিত" else "Savings goal saved")
   }
 
+  fun deleteGoal(goalId: String) = viewModelScope.launch {
+    repository.deleteGoal(goalId)
+    refreshWidgets()
+    showToast(if (uiState.value.isBn) "সঞ্চয় লক্ষ্য মুছে ফেলা হয়েছে" else "Savings goal deleted")
+  }
+
   fun contributeToGoal(goalId: String, amountMinor: Long, isWithdrawal: Boolean, note: String) = viewModelScope.launch {
     val res = repository.recordSavingsContribution(goalId, amountMinor, isWithdrawal, note)
     if (res.isSuccess) refreshWidgets()
     showToast(if (res.isSuccess) {
       if (uiState.value.isBn) "সঞ্চয় আপডেট হয়েছে" else "Goal updated"
-    } else res.exceptionOrNull()?.message ?: "Error")
+    } else res.exceptionOrNull()?.message ?: if (uiState.value.isBn) "একটি ত্রুটি ঘটেছে" else "Error")
   }
 
   fun saveDebt(debt: DebtEntity) = viewModelScope.launch {
@@ -777,12 +893,18 @@ class MainViewModel(
     showToast(if (uiState.value.isBn) "ঋণ রেকর্ড সংরক্ষিত" else "Debt record saved")
   }
 
+  fun deleteDebt(debtId: String) = viewModelScope.launch {
+    repository.deleteDebt(debtId)
+    refreshWidgets()
+    showToast(if (uiState.value.isBn) "ঋণ রেকর্ড মুছে ফেলা হয়েছে" else "Debt record deleted")
+  }
+
   fun recordDebtPayment(debtId: String, principalMinor: Long, interestMinor: Long, accountId: String?, note: String) = viewModelScope.launch {
     val res = repository.recordDebtPayment(debtId, principalMinor, interestMinor, accountId, note)
     if (res.isSuccess) refreshWidgets()
     showToast(if (res.isSuccess) {
       if (uiState.value.isBn) "পরিশোধ সংরক্ষিত হয়েছে" else "Payment recorded"
-    } else res.exceptionOrNull()?.message ?: "Error")
+    } else res.exceptionOrNull()?.message ?: if (uiState.value.isBn) "একটি ত্রুটি ঘটেছে" else "Error")
   }
 
   fun saveRecurringRule(rule: RecurringRuleEntity) = viewModelScope.launch {
@@ -797,14 +919,14 @@ class MainViewModel(
     if (res.isSuccess) refreshWidgets()
     showToast(if (res.isSuccess) {
       if (uiState.value.isBn) "লেনদেন যুক্ত হয়েছে" else "Recurring entry posted"
-    } else res.exceptionOrNull()?.message ?: "Error")
+    } else res.exceptionOrNull()?.message ?: if (uiState.value.isBn) "একটি ত্রুটি ঘটেছে" else "Error")
   }
 
   fun skipRecurring(id: String) = viewModelScope.launch {
     val res = repository.skipRecurringOccurrence(id)
     showToast(if (res.isSuccess) {
       if (uiState.value.isBn) "এই কিস্তি এড়ানো হয়েছে" else "Occurrence skipped"
-    } else res.exceptionOrNull()?.message ?: "Error")
+    } else res.exceptionOrNull()?.message ?: if (uiState.value.isBn) "একটি ত্রুটি ঘটেছে" else "Error")
   }
 
   fun saveFinancialEvent(event: FinancialEventEntity) = viewModelScope.launch {
@@ -815,105 +937,162 @@ class MainViewModel(
   fun deleteFinancialEvent(id: String) = viewModelScope.launch { repository.deleteFinancialEvent(id) }
 
   fun exportCsvAndShare(filteredOnly: Boolean = true) = viewModelScope.launch {
-    runCatching {
-      val st = uiState.value
-      val txs = if (filteredOnly) st.filteredReportTransactions else null
-      val file = backupManager.exportTransactionsCsv(
-        filteredTransactions = txs,
-        summary = st.periodSummary,
-        groupedRows = st.groupedReportRows,
-        groupByLabel = st.reportFilter.groupBy.label(st.isBn),
-        periodLabel = st.reportFilter.summaryLabel(st.isBn),
-        baseCurrency = st.baseCurrency,
-      )
-      backupManager.shareFile(file, "text/csv", "Share Expense Report CSV")
-    }.onFailure { showToast("Export failed: ${it.message}") }
+    if (isExportingFlow.value) return@launch
+    isExportingFlow.value = true
+    try {
+      runCatching {
+        val st = uiState.value
+        val txs = if (filteredOnly) st.filteredReportTransactions else null
+        val file = backupManager.exportTransactionsCsv(
+          filteredTransactions = txs,
+          summary = st.periodSummary,
+          groupedRows = st.groupedReportRows,
+          groupByLabel = st.reportFilter.groupBy.label(st.isBn),
+          periodLabel = st.reportFilter.summaryLabel(st.isBn),
+          baseCurrency = st.baseCurrency,
+          isBn = st.isBn,
+          useBnDigits = st.useBnDigits,
+        )
+        backupManager.shareFile(file, "text/csv", if (st.isBn) "CSV রিপোর্ট শেয়ার করুন" else "Share Expense Report CSV")
+      }.onFailure {
+        showToast(if (uiState.value.isBn) "CSV এক্সপোর্ট ব্যর্থ হয়েছে: ${it.message}" else "Export failed: ${it.message}")
+      }
+    } finally {
+      isExportingFlow.value = false
+    }
   }
 
   fun exportPdfAndShare(periodLabel: String, filteredOnly: Boolean = true) = viewModelScope.launch {
-    runCatching {
-      val st = uiState.value
-      val txs = if (filteredOnly) st.filteredReportTransactions else null
-      val label = if (filteredOnly) st.reportFilter.summaryLabel(st.isBn) else periodLabel
-      val file = backupManager.exportPdfReport(
-        title = if (st.isBn) "খরচ ব্যবস্থাপক রিপোর্ট" else "Expense Manager Financial Report",
-        periodLabel = label,
-        baseCurrency = st.baseCurrency,
-        summary = st.periodSummary,
-        breakdown = st.expenseBreakdown,
-        filteredTransactions = txs,
-        groupedRows = st.groupedReportRows,
-        groupByLabel = st.reportFilter.groupBy.label(st.isBn),
-      )
-      backupManager.shareFile(file, "application/pdf", "Share PDF Report")
-    }.onFailure { showToast("PDF export failed: ${it.message}") }
+    if (isExportingFlow.value) return@launch
+    isExportingFlow.value = true
+    try {
+      runCatching {
+        val st = uiState.value
+        val txs = if (filteredOnly) st.filteredReportTransactions else null
+        val label = if (filteredOnly) st.reportFilter.summaryLabel(st.isBn) else periodLabel
+        val file = backupManager.exportPdfReport(
+          title = if (st.isBn) "খরচ ব্যবস্থাপক রিপোর্ট" else "Expense Manager Financial Report",
+          periodLabel = label,
+          baseCurrency = st.baseCurrency,
+          summary = st.periodSummary,
+          breakdown = st.expenseBreakdown,
+          filteredTransactions = txs,
+          groupedRows = st.groupedReportRows,
+          groupByLabel = st.reportFilter.groupBy.label(st.isBn),
+          isBn = st.isBn,
+          useBnDigits = st.useBnDigits,
+        )
+        backupManager.shareFile(file, "application/pdf", if (st.isBn) "PDF রিপোর্ট শেয়ার করুন" else "Share PDF Report")
+      }.onFailure {
+        showToast(if (uiState.value.isBn) "PDF এক্সপোর্ট ব্যর্থ হয়েছে: ${it.message}" else "PDF export failed: ${it.message}")
+      }
+    } finally {
+      isExportingFlow.value = false
+    }
   }
 
   fun printReport(activityContext: Context, periodLabel: String, filteredOnly: Boolean = true) = viewModelScope.launch {
-    runCatching {
-      val st = uiState.value
-      val txs = if (filteredOnly) st.filteredReportTransactions else null
-      val label = if (filteredOnly) st.reportFilter.summaryLabel(st.isBn) else periodLabel
-      val file = backupManager.exportPdfReport(
-        title = "Expense Manager Financial Report",
-        periodLabel = label,
-        baseCurrency = st.baseCurrency,
-        summary = st.periodSummary,
-        breakdown = st.expenseBreakdown,
-        filteredTransactions = txs,
-        groupedRows = st.groupedReportRows,
-        groupByLabel = st.reportFilter.groupBy.label(st.isBn),
-      )
-      backupManager.printPdf(activityContext, file, "ExpenseManagerReport")
-    }.onFailure { showToast("Print failed: ${it.message}") }
+    if (isExportingFlow.value) return@launch
+    isExportingFlow.value = true
+    try {
+      runCatching {
+        val st = uiState.value
+        val txs = if (filteredOnly) st.filteredReportTransactions else null
+        val label = if (filteredOnly) st.reportFilter.summaryLabel(st.isBn) else periodLabel
+        val file = backupManager.exportPdfReport(
+          title = if (st.isBn) "খরচ ব্যবস্থাপক রিপোর্ট" else "Expense Manager Financial Report",
+          periodLabel = label,
+          baseCurrency = st.baseCurrency,
+          summary = st.periodSummary,
+          breakdown = st.expenseBreakdown,
+          filteredTransactions = txs,
+          groupedRows = st.groupedReportRows,
+          groupByLabel = st.reportFilter.groupBy.label(st.isBn),
+          isBn = st.isBn,
+          useBnDigits = st.useBnDigits,
+        )
+        backupManager.printPdf(activityContext, file, "ExpenseManagerReport")
+      }.onFailure {
+        showToast(if (uiState.value.isBn) "প্রিন্ট ব্যর্থ হয়েছে: ${it.message}" else "Print failed: ${it.message}")
+      }
+    } finally {
+      isExportingFlow.value = false
+    }
   }
 
   fun exportXlsxAndShare(filteredOnly: Boolean = true) = viewModelScope.launch {
-    runCatching {
-      val st = uiState.value
-      val txs = if (filteredOnly) st.filteredReportTransactions else null
-      val file = backupManager.exportXlsxReport(
-        filteredTransactions = txs,
-        summary = st.periodSummary,
-        groupedRows = st.groupedReportRows,
-        groupByLabel = st.reportFilter.groupBy.label(st.isBn),
-        periodLabel = st.reportFilter.summaryLabel(st.isBn),
-        baseCurrency = st.baseCurrency,
-      )
-      backupManager.shareFile(file, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Share Excel Report")
-    }.onFailure { showToast("Excel export failed: ${it.message}") }
+    if (isExportingFlow.value) return@launch
+    isExportingFlow.value = true
+    try {
+      runCatching {
+        val st = uiState.value
+        val txs = if (filteredOnly) st.filteredReportTransactions else null
+        val file = backupManager.exportXlsxReport(
+          filteredTransactions = txs,
+          summary = st.periodSummary,
+          groupedRows = st.groupedReportRows,
+          groupByLabel = st.reportFilter.groupBy.label(st.isBn),
+          periodLabel = st.reportFilter.summaryLabel(st.isBn),
+          baseCurrency = st.baseCurrency,
+          isBn = st.isBn,
+          useBnDigits = st.useBnDigits,
+        )
+        backupManager.shareFile(file, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", if (st.isBn) "Excel রিপোর্ট শেয়ার করুন" else "Share Excel Report")
+      }.onFailure {
+        showToast(if (uiState.value.isBn) "Excel এক্সপোর্ট ব্যর্থ হয়েছে: ${it.message}" else "Excel export failed: ${it.message}")
+      }
+    } finally {
+      isExportingFlow.value = false
+    }
   }
 
   fun createBackupAndShare(password: String?, scope: BackupScope = BackupScope.FULL, onDone: (File?) -> Unit = {}) = viewModelScope.launch {
-    val res = backupManager.createBackupFile(password, scope)
-    if (res.isSuccess) {
-      val file = res.getOrThrow()
-      val mime = when (file.extension) {
-        "zip" -> "application/zip"
-        "emzip", "embackup" -> "application/octet-stream"
-        else -> "application/json"
+    if (isBackingUpFlow.value) return@launch
+    isBackingUpFlow.value = true
+    try {
+      val res = backupManager.createBackupFile(password, scope)
+      if (res.isSuccess) {
+        val file = res.getOrThrow()
+        val mime = when (file.extension) {
+          "zip" -> "application/zip"
+          "emzip", "embackup" -> "application/octet-stream"
+          else -> "application/json"
+        }
+        backupManager.shareFile(file, mime, if (uiState.value.isBn) "ব্যাকআপ শেয়ার করুন" else "Share Expense Manager Backup")
+        showToast(if (uiState.value.isBn) "ব্যাকআপ তৈরি হয়েছে: ${file.name}" else "Backup created: ${file.name}")
+        onDone(file)
+      } else {
+        showToast(res.exceptionOrNull()?.message ?: if (uiState.value.isBn) "ব্যাকআপ ব্যর্থ হয়েছে" else "Backup failed")
+        onDone(null)
       }
-      backupManager.shareFile(file, mime, "Share Expense Manager Backup")
-      showToast(if (uiState.value.isBn) "ব্যাকআপ তৈরি হয়েছে" else "Backup created: ${file.name}")
-      onDone(file)
-    } else {
-      showToast(res.exceptionOrNull()?.message ?: "Backup failed")
-      onDone(null)
+    } finally {
+      isBackingUpFlow.value = false
     }
   }
 
   fun previewBackupBytes(bytes: ByteArray, password: String?): Result<BackupPreview> =
     backupManager.parseAndPreviewBackupBytes(bytes, password)
 
+  suspend fun previewBackupBytesAsync(bytes: ByteArray, password: String?): Result<BackupPreview> =
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+      backupManager.parseAndPreviewBackupBytes(bytes, password)
+    }
+
   fun confirmRestore(preview: BackupPreview, fileName: String, onDone: (Boolean) -> Unit = {}) = viewModelScope.launch {
-    val res = backupManager.restoreFromPreview(preview, fileName)
-    if (res.isSuccess) {
-      refreshWidgets()
-      showToast(if (uiState.value.isBn) "ব্যাকআপ সফলভাবে রিস্টোর হয়েছে" else "Backup restored successfully")
-      onDone(true)
-    } else {
-      showToast(res.exceptionOrNull()?.message ?: "Restore failed")
-      onDone(false)
+    if (isBackingUpFlow.value) return@launch
+    isBackingUpFlow.value = true
+    try {
+      val res = backupManager.restoreFromPreview(preview, fileName)
+      if (res.isSuccess) {
+        refreshWidgets()
+        showToast(if (uiState.value.isBn) "ব্যাকআপ সফলভাবে রিস্টোর হয়েছে" else "Backup restored successfully")
+        onDone(true)
+      } else {
+        showToast(res.exceptionOrNull()?.message ?: if (uiState.value.isBn) "রিস্টোর ব্যর্থ হয়েছে" else "Restore failed")
+        onDone(false)
+      }
+    } finally {
+      isBackingUpFlow.value = false
     }
   }
 

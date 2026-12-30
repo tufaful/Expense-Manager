@@ -311,6 +311,8 @@ fun ReportsScreen(
               icon = Icons.Rounded.PictureAsPdf,
               label = strings.exportPdf,
               tint = colors.expense,
+              enabled = !state.isExporting,
+              loading = state.isExporting,
               onClick = onExportPdf,
               modifier = Modifier.testTag("export_pdf_button"),
             )
@@ -320,6 +322,8 @@ fun ReportsScreen(
               icon = Icons.Rounded.TableChart,
               label = strings.exportXlsx,
               tint = colors.income,
+              enabled = !state.isExporting,
+              loading = state.isExporting,
               onClick = onExportXlsx,
               modifier = Modifier.testTag("export_xlsx_button"),
             )
@@ -329,6 +333,8 @@ fun ReportsScreen(
               icon = Icons.Rounded.FileDownload,
               label = "CSV",
               tint = MaterialTheme.colorScheme.primary,
+              enabled = !state.isExporting,
+              loading = state.isExporting,
               onClick = onExportCsv,
               modifier = Modifier.testTag("export_csv_button"),
             )
@@ -338,6 +344,8 @@ fun ReportsScreen(
               icon = Icons.Rounded.Print,
               label = strings.printReport,
               tint = MaterialTheme.colorScheme.onSurface,
+              enabled = !state.isExporting,
+              loading = state.isExporting,
               onClick = onPrint,
             )
           }
@@ -597,7 +605,14 @@ fun ReportsScreen(
                       onValueChange = {
                         minAmtInput = it
                         onUpdateFilter { f ->
-                          f.copy(minAmountMinor = if (it.isBlank()) null else MoneyMath.parseToMinorUnits(it, baseCur.decimalPlaces))
+                          f.copy(
+                            minAmountMinor = if (it.isBlank()) null else MoneyMath.parseToMinorUnits(
+                              it,
+                              baseCur.decimalPlaces,
+                              baseCur.decimalSeparator,
+                              baseCur.thousandSeparator,
+                            ),
+                          )
                         }
                       },
                       label = { Text(strings.minAmountLabel) },
@@ -611,7 +626,14 @@ fun ReportsScreen(
                       onValueChange = {
                         maxAmtInput = it
                         onUpdateFilter { f ->
-                          f.copy(maxAmountMinor = if (it.isBlank()) null else MoneyMath.parseToMinorUnits(it, baseCur.decimalPlaces))
+                          f.copy(
+                            maxAmountMinor = if (it.isBlank()) null else MoneyMath.parseToMinorUnits(
+                              it,
+                              baseCur.decimalPlaces,
+                              baseCur.decimalSeparator,
+                              baseCur.thousandSeparator,
+                            ),
+                          )
                         }
                       },
                       label = { Text(strings.maxAmountLabel) },
@@ -619,6 +641,13 @@ fun ReportsScreen(
                       singleLine = true,
                       shape = RoundedCornerShape(10.dp),
                       modifier = Modifier.weight(1f).testTag("reports_max_amount"),
+                    )
+                  }
+                  if (filter.minAmountMinor != null && filter.maxAmountMinor != null && filter.minAmountMinor > filter.maxAmountMinor) {
+                    Text(
+                      text = if (isBn) "সর্বনিম্ন পরিমাণ সর্বোচ্চ পরিমাণের চেয়ে বড় হতে পারে না।" else "Minimum amount cannot be greater than maximum amount.",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = colors.expense,
                     )
                   }
                   Row(
@@ -1066,8 +1095,8 @@ fun ReportsScreen(
 
   if (showRangePicker) {
     val rangeState = rememberDateRangePickerState(
-      initialSelectedStartDateMillis = filter.customStart,
-      initialSelectedEndDateMillis = filter.customEnd,
+      initialSelectedStartDateMillis = filter.customStart?.let { DateUtils.localMillisToUtcDatePickerMillis(it) },
+      initialSelectedEndDateMillis = filter.customEnd?.let { DateUtils.localMillisToUtcDatePickerMillis(it) },
     )
     DatePickerDialog(
       onDismissRequest = { showRangePicker = false },
@@ -1076,7 +1105,9 @@ fun ReportsScreen(
           val s = rangeState.selectedStartDateMillis
           val e = rangeState.selectedEndDateMillis
           if (s != null && e != null) {
-            onUpdateFilter { f -> f.copy(customStart = s, customEnd = e) }
+            val localStart = DateUtils.utcDateMillisToLocalStartOfDay(s)
+            val localEnd = DateUtils.utcDateMillisToLocalEndOfDay(e)
+            onUpdateFilter { f -> f.copy(customStart = localStart, customEnd = localEnd) }
           }
           showRangePicker = false
         }) { Text(strings.confirm) }
@@ -1095,9 +1126,12 @@ private fun IosExportPill(
   tint: Color,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
+  enabled: Boolean = true,
+  loading: Boolean = false,
 ) {
   Surface(
     onClick = onClick,
+    enabled = enabled,
     shape = RoundedCornerShape(50),
     color = MaterialTheme.colorScheme.surface,
     border = BorderStroke(0.6.dp, FinanceTheme.colors.separator.copy(alpha = 0.65f)),
@@ -1108,8 +1142,21 @@ private fun IosExportPill(
       verticalAlignment = Alignment.CenterVertically,
       horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-      Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
-      Text(label, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1)
+      if (loading) {
+        CircularProgressIndicator(
+          modifier = Modifier.size(14.dp),
+          strokeWidth = 2.dp,
+          color = tint,
+        )
+      } else {
+        Icon(icon, contentDescription = null, tint = if (enabled) tint else tint.copy(alpha = 0.5f), modifier = Modifier.size(16.dp))
+      }
+      Text(
+        label,
+        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+        color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
+        maxLines = 1,
+      )
     }
   }
 }
@@ -1190,7 +1237,13 @@ private fun ReportCompactKpi(
           modifier = Modifier.size(16.dp),
         )
       }
-      Text(value, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold), color = tint, maxLines = 1)
+      Text(
+        value,
+        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+        color = tint,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+      )
       if (delta != null) {
         val arrow = if (delta >= 0) "↑" else "↓"
         Text("$arrow ${kotlin.math.abs(delta)}% $prevLabel", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

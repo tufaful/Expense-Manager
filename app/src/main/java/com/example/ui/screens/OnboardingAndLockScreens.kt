@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -45,9 +46,16 @@ fun OnboardingScreen(
   var selectedTheme by remember { mutableStateOf("SYSTEM") }
   var selectedCurrencyId by remember { mutableStateOf(currencies.firstOrNull()?.id ?: "curr_bdt") }
   var accountName by remember { mutableStateOf("Cash Wallet") }
+  var accountNameEdited by remember { mutableStateOf(false) }
   var accountType by remember { mutableStateOf(AccountType.CASH) }
   var openingBalanceText by remember { mutableStateOf("") }
+  var openingBalanceError by remember { mutableStateOf<String?>(null) }
   val isBn = selectedLang == "bn"
+  LaunchedEffect(isBn) {
+    if (!accountNameEdited) {
+      accountName = if (isBn) "ক্যাশ ওয়ালেট" else "Cash Wallet"
+    }
+  }
   val selectedCurrency = currencies.firstOrNull { it.id == selectedCurrencyId } ?: currencies.firstOrNull()
 
   Column(
@@ -97,7 +105,7 @@ fun OnboardingScreen(
         Spacer(Modifier.height(12.dp))
         Surface(shape = RoundedCornerShape(50), color = Color.White.copy(alpha = 0.18f)) {
           Row(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.WifiOff, contentDescription = null, tint = Color(0xFF34C759), modifier = Modifier.size(16.dp))
+            Icon(Icons.Rounded.WifiOff, contentDescription = null, tint = FinanceTheme.colors.income, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
             Text(
               if (isBn) "১০০% অফলাইন • লগইন প্রয়োজন নেই" else strings.offlineBadge,
@@ -161,7 +169,7 @@ fun OnboardingScreen(
       Spacer(Modifier.height(10.dp))
       OutlinedTextField(
         value = accountName,
-        onValueChange = { accountName = it },
+        onValueChange = { accountName = it; accountNameEdited = true },
         label = { Text(if (isBn) "অ্যাকাউন্টের নাম" else strings.accountName) },
         singleLine = true,
         shape = RoundedCornerShape(12.dp),
@@ -182,8 +190,10 @@ fun OnboardingScreen(
       Spacer(Modifier.height(10.dp))
       OutlinedTextField(
         value = openingBalanceText,
-        onValueChange = { openingBalanceText = it },
+        onValueChange = { openingBalanceText = it; openingBalanceError = null },
         label = { Text("${if (isBn) "প্রারম্ভিক ব্যালেন্স" else strings.openingBalance} (${selectedCurrency?.symbol ?: "৳"})") },
+        isError = openingBalanceError != null,
+        supportingText = openingBalanceError?.let { msg -> { Text(msg) } },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         singleLine = true,
         shape = RoundedCornerShape(12.dp),
@@ -194,7 +204,19 @@ fun OnboardingScreen(
     Button(
       onClick = {
         val decimals = selectedCurrency?.decimalPlaces ?: 2
-        val openingMinor = MoneyMath.parseToMinorUnits(openingBalanceText, decimals) ?: 0L
+        val openingMinor = if (openingBalanceText.isBlank()) {
+          0L
+        } else {
+          MoneyMath.parseToMinorUnits(
+            rawInput = openingBalanceText,
+            decimalPlaces = decimals,
+            decimalSeparator = selectedCurrency?.decimalSeparator ?: ".",
+            thousandSeparator = selectedCurrency?.thousandSeparator ?: ",",
+          ) ?: run {
+            openingBalanceError = if (isBn) "সঠিক অঙ্ক লিখুন (০ বা তার বেশি)" else "Enter a valid non-negative amount."
+            return@Button
+          }
+        }
         onComplete(
           selectedLang,
           selectedTheme,
@@ -212,7 +234,7 @@ fun OnboardingScreen(
     ) {
       Text(if (isBn) "শুরু করুন" else strings.getStarted, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
       Spacer(Modifier.width(8.dp))
-      Icon(Icons.Rounded.ArrowForward, contentDescription = null)
+      Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null)
     }
     Spacer(Modifier.height(8.dp))
   }
@@ -226,8 +248,8 @@ fun PinLockScreen(
   onBiometricClick: () -> Unit = {},
 ) {
   val strings = LocalStrings.current
-  var pin by remember { mutableStateOf("") }
-  var error by remember { mutableStateOf(false) }
+  var pin by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+  var error by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
   val isLockedOut = lockoutRemainingSeconds > 0L
 
   Column(
@@ -236,6 +258,7 @@ fun PinLockScreen(
       .background(MaterialTheme.colorScheme.background)
       .statusBarsPadding()
       .navigationBarsPadding()
+      .verticalScroll(rememberScrollState())
       .padding(24.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.Center,
@@ -277,7 +300,12 @@ fun PinLockScreen(
 
     AnimatedVisibility(visible = error || isLockedOut) {
       Text(
-        if (isLockedOut) "Too many attempts. Try again in ${lockoutRemainingSeconds}s." else strings.wrongPin,
+        if (isLockedOut) {
+          if (strings.isBn) "অনেকবার ভুল চেষ্টা হয়েছে। ${lockoutRemainingSeconds} সেকেন্ড পর আবার চেষ্টা করুন।"
+          else "Too many attempts. Try again in ${lockoutRemainingSeconds}s."
+        } else {
+          strings.wrongPin
+        },
         color = FinanceTheme.colors.expense,
         style = MaterialTheme.typography.labelLarge,
         textAlign = TextAlign.Center,
@@ -329,7 +357,7 @@ fun PinLockScreen(
           ) {
             Box(contentAlignment = Alignment.Center) {
               when (key) {
-                "<" -> Icon(Icons.AutoMirrored.Rounded.Backspace, contentDescription = "Delete")
+                "<" -> Icon(Icons.AutoMirrored.Rounded.Backspace, contentDescription = strings.delete)
                 "C" -> Text("C", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else -> Text(key, style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Normal))
               }

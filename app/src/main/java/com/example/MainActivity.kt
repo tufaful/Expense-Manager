@@ -12,9 +12,12 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
@@ -26,8 +29,10 @@ import com.example.core.localization.BengaliStrings
 import com.example.core.localization.EnglishStrings
 import com.example.core.localization.LocalStrings
 import com.example.data.local.TransactionEntity
+import com.example.domain.model.ReportPeriod
 import com.example.domain.model.ThemeMode
 import com.example.domain.model.TransactionType
+import com.example.domain.service.DashboardMetricType
 import com.example.domain.service.MetricDrillDownSpec
 import com.example.domain.util.MoneyMath
 import com.example.platform.ReminderWorker
@@ -55,6 +60,8 @@ class MainActivity : FragmentActivity() {
       val lifecycleOwner = LocalLifecycleOwner.current
       val scope = rememberCoroutineScope()
 
+      var canBiometric by remember { mutableStateOf(BiometricHelper.isBiometricAvailable(this@MainActivity)) }
+
       // Real background auto-lock timer persisted via DataStore
       DisposableEffect(lifecycleOwner, state.settings.pinEnabled, state.settings.autoLockSeconds) {
         val observer = LifecycleEventObserver { _, event ->
@@ -63,6 +70,7 @@ class MainActivity : FragmentActivity() {
               scope.launch { app.prefsStore.saveLastBackgroundAt(System.currentTimeMillis()) }
             }
             Lifecycle.Event.ON_START -> {
+              canBiometric = BiometricHelper.isBiometricAvailable(this@MainActivity)
               if (state.settings.pinEnabled && state.settings.autoLockSeconds >= 0) {
                 scope.launch {
                   val last = app.prefsStore.getLastBackgroundAt()
@@ -96,7 +104,6 @@ class MainActivity : FragmentActivity() {
         ThemeMode.DARK -> true
       }
       val strings = if (state.isBn) BengaliStrings else EnglishStrings
-      val canBiometric = remember { BiometricHelper.isBiometricAvailable(this@MainActivity) }
 
       CompositionLocalProvider(LocalStrings provides strings) {
         ExpenseManagerTheme(
@@ -104,6 +111,24 @@ class MainActivity : FragmentActivity() {
           isBengali = state.isBn,
           primaryAccent = state.settings.primaryAccent,
         ) {
+          val snackbarHostState = remember { SnackbarHostState() }
+          LaunchedEffect(state.toastMessage) {
+            state.toastMessage?.let { msg ->
+              val undoIds = state.undoTxIds
+              val res = if (undoIds.isNotEmpty()) {
+                snackbarHostState.showSnackbar(msg, actionLabel = strings.undo, duration = SnackbarDuration.Short)
+              } else {
+                snackbarHostState.showSnackbar(msg)
+              }
+              if (res == SnackbarResult.ActionPerformed && undoIds.isNotEmpty()) {
+                vm.restoreTransactions(undoIds)
+              } else if (undoIds.isNotEmpty()) {
+                vm.clearUndoTxIds()
+              }
+              vm.clearToast()
+            }
+          }
+
           if (!state.isLoaded) {
             Box(modifier = Modifier.fillMaxSize())
           } else if (!state.settings.onboardingDone) {
@@ -115,33 +140,46 @@ class MainActivity : FragmentActivity() {
             )
           } else if (state.isLocked) {
             var lockoutSec by remember { mutableLongStateOf(vm.pinLockoutRemainingSeconds()) }
-            LaunchedEffect(lockoutSec) {
+            LaunchedEffect(lockoutSec, state.pinLockoutRemainingSeconds) {
+              if (state.pinLockoutRemainingSeconds > lockoutSec) {
+                lockoutSec = state.pinLockoutRemainingSeconds
+              }
               if (lockoutSec > 0L) {
                 kotlinx.coroutines.delay(1000L)
                 lockoutSec = vm.pinLockoutRemainingSeconds()
               }
             }
-            PinLockScreen(
-              onUnlock = { entered ->
-                val ok = vm.unlockWithPin(entered)
-                if (!ok) lockoutSec = vm.pinLockoutRemainingSeconds()
-                ok
-              },
-              lockoutRemainingSeconds = lockoutSec,
-              showBiometric = state.settings.biometricEnabled && canBiometric,
-              onBiometricClick = {
-                BiometricHelper.promptUnlock(
-                  activity = this@MainActivity,
-                  title = strings.appName,
-                  subtitle = strings.enterPin,
-                  negativeButtonText = strings.cancel,
-                  onSuccess = { vm.unlockBiometricSuccess() },
-                  onError = { vm.showToast(it) },
-                )
-              },
-            )
+            Box(modifier = Modifier.fillMaxSize()) {
+              PinLockScreen(
+                onUnlock = { entered ->
+                  val ok = vm.unlockWithPin(entered)
+                  if (!ok) lockoutSec = vm.pinLockoutRemainingSeconds()
+                  ok
+                },
+                lockoutRemainingSeconds = lockoutSec,
+                showBiometric = state.settings.biometricEnabled && canBiometric,
+                onBiometricClick = {
+                  BiometricHelper.promptUnlock(
+                    activity = this@MainActivity,
+                    title = strings.appName,
+                    subtitle = strings.enterPin,
+                    negativeButtonText = strings.cancel,
+                    onSuccess = { vm.unlockBiometricSuccess() },
+                    onError = { vm.showToast(it) },
+                  )
+                },
+              )
+              SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                  .align(Alignment.BottomCenter)
+                  .navigationBarsPadding()
+                  .imePadding()
+                  .padding(horizontal = 16.dp, vertical = 12.dp),
+              )
+            }
           } else {
-            ExpenseManagerRoot(vm = vm, state = state)
+            ExpenseManagerRoot(vm = vm, state = state, snackbarHostState = snackbarHostState)
           }
         }
       }
@@ -149,75 +187,193 @@ class MainActivity : FragmentActivity() {
   }
 }
 
+private val metricDrillDownSpecSaver = Saver<MetricDrillDownSpec?, ArrayList<String>>(
+  save = { spec ->
+    if (spec == null) arrayListOf()
+    else arrayListOf(
+      spec.metric.name,
+      spec.period.name,
+      spec.anchorMillis.toString(),
+      spec.accountId.orEmpty(),
+      spec.includeOpeningBalance.toString(),
+    )
+  },
+  restore = { saved ->
+    if (saved.size < 5) null
+    else runCatching {
+      MetricDrillDownSpec(
+        metric = DashboardMetricType.valueOf(saved[0]),
+        period = ReportPeriod.valueOf(saved[1]),
+        anchorMillis = saved[2].toLong(),
+        accountId = saved[3].ifEmpty { null },
+        includeOpeningBalance = saved[4].toBoolean(),
+      )
+    }.getOrNull()
+  },
+)
+
+private val transactionEditorSeedSaver = Saver<TransactionEditorSeed?, Bundle>(
+  save = { seed ->
+    Bundle().apply {
+      if (seed == null) {
+        putBoolean("present", false)
+      } else {
+        putBoolean("present", true)
+        putString("editingId", seed.editingId)
+        putString("initialType", seed.initialType.name)
+        putString("amountInput", seed.amountInput)
+        putString("accountId", seed.accountId)
+        putString("destAccountId", seed.destAccountId)
+        putString("categoryId", seed.categoryId)
+        putString("subcategoryId", seed.subcategoryId)
+        putString("description", seed.description)
+        putString("notes", seed.notes)
+        putString("tags", seed.tags)
+        putString("paymentMethod", seed.paymentMethod)
+        putString("reference", seed.reference)
+        putString("counterparty", seed.counterparty)
+        putString("status", seed.status)
+        putString("taxInput", seed.taxInput)
+        putString("quantity", seed.quantity)
+        putString("unit", seed.unit)
+        putString("feeInput", seed.feeInput)
+        putString("destAmountInput", seed.destAmountInput)
+        putString("exchangeRateInput", seed.exchangeRateInput)
+        putLong("dateMillis", seed.dateMillis)
+        putString("relatedTransactionId", seed.relatedTransactionId)
+        putBoolean("openReceiptMode", seed.openReceiptMode)
+        putStringArrayList("attachmentPaths", ArrayList(seed.initialAttachmentPaths))
+        putInt("splitCount", seed.initialSplits.size)
+        seed.initialSplits.forEachIndexed { idx, sp ->
+          putString("sp_id_$idx", sp.id)
+          putString("sp_tx_$idx", sp.transactionId)
+          putString("sp_cat_$idx", sp.categoryId)
+          putString("sp_sub_$idx", sp.subcategoryId)
+          putLong("sp_amt_$idx", sp.amountMinor)
+          putString("sp_note_$idx", sp.note)
+        }
+      }
+    }
+  },
+  restore = { bundle ->
+    if (!bundle.getBoolean("present", false)) null
+    else {
+      val count = bundle.getInt("splitCount", 0)
+      val splits = (0 until count).map { idx ->
+        com.example.data.local.TransactionSplitEntity(
+          id = bundle.getString("sp_id_$idx") ?: "",
+          transactionId = bundle.getString("sp_tx_$idx") ?: "",
+          categoryId = bundle.getString("sp_cat_$idx"),
+          subcategoryId = bundle.getString("sp_sub_$idx"),
+          amountMinor = bundle.getLong("sp_amt_$idx", 0L),
+          note = bundle.getString("sp_note_$idx") ?: "",
+        )
+      }
+      TransactionEditorSeed(
+        editingId = bundle.getString("editingId"),
+        initialType = runCatching { TransactionType.valueOf(bundle.getString("initialType") ?: "EXPENSE") }
+          .getOrDefault(TransactionType.EXPENSE),
+        amountInput = bundle.getString("amountInput") ?: "",
+        accountId = bundle.getString("accountId"),
+        destAccountId = bundle.getString("destAccountId"),
+        categoryId = bundle.getString("categoryId"),
+        subcategoryId = bundle.getString("subcategoryId"),
+        description = bundle.getString("description") ?: "",
+        notes = bundle.getString("notes") ?: "",
+        tags = bundle.getString("tags") ?: "",
+        paymentMethod = bundle.getString("paymentMethod") ?: "Cash",
+        reference = bundle.getString("reference") ?: "",
+        counterparty = bundle.getString("counterparty") ?: "",
+        status = bundle.getString("status") ?: "Cleared",
+        taxInput = bundle.getString("taxInput") ?: "",
+        quantity = bundle.getString("quantity") ?: "1",
+        unit = bundle.getString("unit") ?: "PCS",
+        initialSplits = splits,
+        feeInput = bundle.getString("feeInput") ?: "",
+        destAmountInput = bundle.getString("destAmountInput") ?: "",
+        exchangeRateInput = bundle.getString("exchangeRateInput") ?: "",
+        dateMillis = bundle.getLong("dateMillis", System.currentTimeMillis()),
+        relatedTransactionId = bundle.getString("relatedTransactionId"),
+        openReceiptMode = bundle.getBoolean("openReceiptMode", false),
+        initialAttachmentPaths = bundle.getStringArrayList("attachmentPaths")?.toList().orEmpty(),
+      )
+    }
+  },
+)
+
 @Composable
-private fun ExpenseManagerRoot(vm: MainViewModel, state: MainUiState) {
+private fun ExpenseManagerRoot(
+  vm: MainViewModel,
+  state: MainUiState,
+  snackbarHostState: SnackbarHostState,
+) {
   val strings = LocalStrings.current
   val context = androidx.compose.ui.platform.LocalContext.current
-  var currentTab by remember { mutableStateOf(TopTab.OVERVIEW) }
-  var planTab by remember { mutableIntStateOf(0) }
-  var secondaryScreen by remember { mutableStateOf<SecondaryScreen?>(null) }
-  var metricDrillDownSpec by remember { mutableStateOf<MetricDrillDownSpec?>(null) }
-  var editorSeed by remember { mutableStateOf<TransactionEditorSeed?>(null) }
-  var selectedTx by remember { mutableStateOf<TransactionEntity?>(null) }
-  var showVoiceSheet by remember { mutableStateOf(false) }
-  val snackbarHostState = remember { SnackbarHostState() }
-
-  LaunchedEffect(state.toastMessage) {
-    state.toastMessage?.let { msg ->
-      val deletedId = state.lastDeletedTxId
-      val res = if (deletedId != null && (msg.contains("Trash") || msg.contains("ট্র্যাশ"))) {
-        snackbarHostState.showSnackbar(msg, actionLabel = strings.undo, duration = SnackbarDuration.Short)
-      } else {
-        snackbarHostState.showSnackbar(msg)
-      }
-      if (res == SnackbarResult.ActionPerformed && deletedId != null) {
-        vm.restoreTransaction(deletedId)
-      }
-      vm.clearToast()
-    }
+  var currentTab by rememberSaveable { mutableStateOf(TopTab.OVERVIEW) }
+  var planTab by rememberSaveable { mutableIntStateOf(0) }
+  var secondaryScreen by rememberSaveable { mutableStateOf<SecondaryScreen?>(null) }
+  var metricDrillDownSpec by rememberSaveable(stateSaver = metricDrillDownSpecSaver) {
+    mutableStateOf<MetricDrillDownSpec?>(null)
   }
+  var editorSeed by rememberSaveable(stateSaver = transactionEditorSeedSaver) {
+    mutableStateOf<TransactionEditorSeed?>(null)
+  }
+  var selectedTxId by rememberSaveable { mutableStateOf<String?>(null) }
+  val selectedTx = selectedTxId?.let { id -> state.transactions.firstOrNull { it.id == id } }
+  var showVoiceSheet by rememberSaveable { mutableStateOf(false) }
+  var openLedgerSearchOnEntry by rememberSaveable { mutableStateOf(false) }
 
   secondaryScreen?.let { sec ->
-    when (sec) {
-      SecondaryScreen.ACCOUNTS -> AccountsScreen(state, vm) { secondaryScreen = null }
-      SecondaryScreen.CATEGORIES -> CategoriesScreen(state, vm, onBack = { secondaryScreen = null })
-      SecondaryScreen.EXPENSE_CATEGORIES -> CategoriesScreen(state, vm, onBack = { secondaryScreen = null }, initialType = "EXPENSE")
-      SecondaryScreen.INCOME_CATEGORIES -> CategoriesScreen(state, vm, onBack = { secondaryScreen = null }, initialType = "INCOME")
-      SecondaryScreen.CURRENCIES -> CurrenciesScreen(state, vm) { secondaryScreen = null }
-      SecondaryScreen.BACKUP -> BackupRestoreScreen(state, vm) { secondaryScreen = null }
-      SecondaryScreen.SECURITY -> SecuritySettingsScreen(state, vm) { secondaryScreen = null }
-      SecondaryScreen.PAYEES -> LookupManagerScreen(
-        title = strings.payee, lookupType = "PAYEE", state = state,
-        onBack = { secondaryScreen = null },
-        onSaveLookup = { vm.saveLookupItem(it) }, onDeleteLookup = { vm.deleteLookupItem(it) },
-        onSaveTag = { vm.saveTag(it) }, onDeleteTag = { vm.deleteTag(it) },
+    Box(modifier = Modifier.fillMaxSize()) {
+      when (sec) {
+        SecondaryScreen.ACCOUNTS -> AccountsScreen(state, vm) { secondaryScreen = null }
+        SecondaryScreen.CATEGORIES -> CategoriesScreen(state, vm, onBack = { secondaryScreen = null })
+        SecondaryScreen.EXPENSE_CATEGORIES -> CategoriesScreen(state, vm, onBack = { secondaryScreen = null }, initialType = "EXPENSE")
+        SecondaryScreen.INCOME_CATEGORIES -> CategoriesScreen(state, vm, onBack = { secondaryScreen = null }, initialType = "INCOME")
+        SecondaryScreen.CURRENCIES -> CurrenciesScreen(state, vm) { secondaryScreen = null }
+        SecondaryScreen.BACKUP -> BackupRestoreScreen(state, vm) { secondaryScreen = null }
+        SecondaryScreen.SECURITY -> SecuritySettingsScreen(state, vm) { secondaryScreen = null }
+        SecondaryScreen.PAYEES -> LookupManagerScreen(
+          title = strings.payee, lookupType = "PAYEE", state = state,
+          onBack = { secondaryScreen = null },
+          onSaveLookup = { vm.saveLookupItem(it) }, onDeleteLookup = { vm.deleteLookupItem(it) },
+          onSaveTag = { vm.saveTag(it) }, onDeleteTag = { vm.deleteTag(it) },
+        )
+        SecondaryScreen.PAYERS -> LookupManagerScreen(
+          title = strings.payer, lookupType = "PAYER", state = state,
+          onBack = { secondaryScreen = null },
+          onSaveLookup = { vm.saveLookupItem(it) }, onDeleteLookup = { vm.deleteLookupItem(it) },
+          onSaveTag = { vm.saveTag(it) }, onDeleteTag = { vm.deleteTag(it) },
+        )
+        SecondaryScreen.PAYMENT_METHODS -> LookupManagerScreen(
+          title = strings.paymentMethodsTitle, lookupType = "PAYMENT_METHOD", state = state,
+          onBack = { secondaryScreen = null },
+          onSaveLookup = { vm.saveLookupItem(it) }, onDeleteLookup = { vm.deleteLookupItem(it) },
+          onSaveTag = { vm.saveTag(it) }, onDeleteTag = { vm.deleteTag(it) },
+        )
+        SecondaryScreen.STATUSES -> LookupManagerScreen(
+          title = strings.statusesTitle, lookupType = "STATUS", state = state,
+          onBack = { secondaryScreen = null },
+          onSaveLookup = { vm.saveLookupItem(it) }, onDeleteLookup = { vm.deleteLookupItem(it) },
+          onSaveTag = { vm.saveTag(it) }, onDeleteTag = { vm.deleteTag(it) },
+        )
+        SecondaryScreen.TAGS -> LookupManagerScreen(
+          title = strings.tagsTitle, lookupType = "TAG", state = state,
+          onBack = { secondaryScreen = null },
+          onSaveLookup = { vm.saveLookupItem(it) }, onDeleteLookup = { vm.deleteLookupItem(it) },
+          onSaveTag = { vm.saveTag(it) }, onDeleteTag = { vm.deleteTag(it) },
+        )
+        SecondaryScreen.DIAGNOSTICS -> DiagnosticsScreen(state) { secondaryScreen = null }
+        SecondaryScreen.ABOUT -> AboutScreen(isBn = state.isBn) { secondaryScreen = null }
+      }
+      SnackbarHost(
+        hostState = snackbarHostState,
+        modifier = Modifier
+          .align(Alignment.BottomCenter)
+          .navigationBarsPadding()
+          .imePadding()
+          .padding(horizontal = 16.dp, vertical = 12.dp),
       )
-      SecondaryScreen.PAYERS -> LookupManagerScreen(
-        title = strings.payer, lookupType = "PAYER", state = state,
-        onBack = { secondaryScreen = null },
-        onSaveLookup = { vm.saveLookupItem(it) }, onDeleteLookup = { vm.deleteLookupItem(it) },
-        onSaveTag = { vm.saveTag(it) }, onDeleteTag = { vm.deleteTag(it) },
-      )
-      SecondaryScreen.PAYMENT_METHODS -> LookupManagerScreen(
-        title = strings.paymentMethodsTitle, lookupType = "PAYMENT_METHOD", state = state,
-        onBack = { secondaryScreen = null },
-        onSaveLookup = { vm.saveLookupItem(it) }, onDeleteLookup = { vm.deleteLookupItem(it) },
-        onSaveTag = { vm.saveTag(it) }, onDeleteTag = { vm.deleteTag(it) },
-      )
-      SecondaryScreen.STATUSES -> LookupManagerScreen(
-        title = strings.statusesTitle, lookupType = "STATUS", state = state,
-        onBack = { secondaryScreen = null },
-        onSaveLookup = { vm.saveLookupItem(it) }, onDeleteLookup = { vm.deleteLookupItem(it) },
-        onSaveTag = { vm.saveTag(it) }, onDeleteTag = { vm.deleteTag(it) },
-      )
-      SecondaryScreen.TAGS -> LookupManagerScreen(
-        title = strings.tagsTitle, lookupType = "TAG", state = state,
-        onBack = { secondaryScreen = null },
-        onSaveLookup = { vm.saveLookupItem(it) }, onDeleteLookup = { vm.deleteLookupItem(it) },
-        onSaveTag = { vm.saveTag(it) }, onDeleteTag = { vm.deleteTag(it) },
-      )
-      SecondaryScreen.DIAGNOSTICS -> DiagnosticsScreen(state) { secondaryScreen = null }
-      SecondaryScreen.ABOUT -> AboutScreen(isBn = state.isBn) { secondaryScreen = null }
     }
     return
   }
@@ -228,25 +384,35 @@ private fun ExpenseManagerRoot(vm: MainViewModel, state: MainUiState) {
 
   val activeDrillDown = metricDrillDownSpec
   if (activeDrillDown != null) {
-    MetricDrillDownScreen(
-      initialSpec = activeDrillDown,
-      state = state,
-      onBack = { metricDrillDownSpec = null },
-      onOpenTransaction = { selectedTx = it },
-      onQuickAdd = { t, accId, catId, dateMs ->
-        editorSeed = TransactionEditorSeed(
-          initialType = t,
-          accountId = state.resolveEntryAccountId(accId ?: state.dashboardAccountId),
-          categoryId = catId,
-          dateMillis = dateMs,
-        )
-      },
-      onOpenReports = { period ->
-        vm.setPeriod(period)
-        metricDrillDownSpec = null
-        currentTab = TopTab.REPORTS
-      },
-    )
+    Box(modifier = Modifier.fillMaxSize()) {
+      MetricDrillDownScreen(
+        initialSpec = activeDrillDown,
+        state = state,
+        onBack = { metricDrillDownSpec = null },
+        onOpenTransaction = { selectedTxId = it.id },
+        onQuickAdd = { t, accId, catId, dateMs ->
+          editorSeed = TransactionEditorSeed(
+            initialType = t,
+            accountId = state.resolveEntryAccountId(accId ?: state.dashboardAccountId),
+            categoryId = catId,
+            dateMillis = dateMs,
+          )
+        },
+        onOpenReports = { period ->
+          vm.setPeriod(period)
+          metricDrillDownSpec = null
+          currentTab = TopTab.REPORTS
+        },
+      )
+      SnackbarHost(
+        hostState = snackbarHostState,
+        modifier = Modifier
+          .align(Alignment.BottomCenter)
+          .navigationBarsPadding()
+          .imePadding()
+          .padding(horizontal = 16.dp, vertical = 12.dp),
+      )
+    }
   } else BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
     val isExpanded = maxWidth >= 600.dp
     Row(modifier = Modifier.fillMaxSize()) {
@@ -259,7 +425,7 @@ private fun ExpenseManagerRoot(vm: MainViewModel, state: MainUiState) {
               selected = selected,
               onClick = { currentTab = tab },
               icon = { Icon(tabIcon(tab, selected), contentDescription = tabLabel(tab, strings)) },
-              label = { Text(tabLabel(tab, strings)) },
+              label = { Text(tabLabel(tab, strings), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             )
           }
         }
@@ -314,6 +480,7 @@ private fun ExpenseManagerRoot(vm: MainViewModel, state: MainUiState) {
                       text = label,
                       maxLines = 1,
                       softWrap = false,
+                      overflow = TextOverflow.Ellipsis,
                     )
                   },
                   alwaysShowLabel = true,
@@ -353,8 +520,12 @@ private fun ExpenseManagerRoot(vm: MainViewModel, state: MainUiState) {
                   accountId = state.resolveEntryAccountId(state.dashboardAccountId),
                 )
               },
-              onOpenTransaction = { selectedTx = it },
+              onOpenTransaction = { selectedTxId = it.id },
               onGoToLedger = { currentTab = TopTab.LEDGER },
+              onOpenSearch = {
+                openLedgerSearchOnEntry = true
+                currentTab = TopTab.LEDGER
+              },
               onGoToAccounts = { secondaryScreen = SecondaryScreen.ACCOUNTS },
               onGoToPlan = { idx -> planTab = idx; currentTab = TopTab.PLAN },
               onGoToReports = { currentTab = TopTab.REPORTS },
@@ -362,16 +533,19 @@ private fun ExpenseManagerRoot(vm: MainViewModel, state: MainUiState) {
             )
             TopTab.LEDGER -> LedgerScreen(
               state = state,
+              initialOpenFilters = openLedgerSearchOnEntry,
+              onConsumedOpenFilters = { openLedgerSearchOnEntry = false },
               onAddTransaction = {
                 editorSeed = TransactionEditorSeed(
                   initialType = TransactionType.EXPENSE,
                   accountId = state.resolveEntryAccountId(null),
                 )
               },
-              onSelectTransaction = { selectedTx = it },
+              onSelectTransaction = { selectedTxId = it.id },
               onBulkDelete = { ids -> vm.bulkDeleteTransactions(ids) },
               onRestoreTransaction = { id -> vm.restoreTransaction(id) },
               onHardDeleteTransaction = { id -> vm.permanentlyDeleteTransaction(id) },
+              onEmptyTrash = { vm.emptyTrash() },
             )
             TopTab.PLAN -> PlanScreen(
               state = state,
@@ -393,15 +567,7 @@ private fun ExpenseManagerRoot(vm: MainViewModel, state: MainUiState) {
               onResetFilters = { vm.resetReportFilter() },
               onSelectDrillDown = { vm.selectReportDrillDown(it) },
               onClearDrillDown = { vm.clearReportDrillDown() },
-              onOpenTransaction = { tx ->
-                val curDec = state.currencyMap[tx.currencyId]?.decimalPlaces ?: state.baseCurrency.decimalPlaces
-                val destCurDec = tx.destinationAccountId?.let { state.accountMap[it]?.currencyId }?.let { state.currencyMap[it]?.decimalPlaces } ?: curDec
-                val txSplits = state.splitsByTxId[tx.id].orEmpty()
-                val txAtts = state.attachments.filter { it.transactionId == tx.id }
-                editorSeed = TransactionEditorSeed.fromTransaction(
-                  tx, curDec, duplicate = false, splits = txSplits, destDecimals = destCurDec, attachments = txAtts
-                )
-              },
+              onOpenTransaction = { selectedTxId = it.id },
               onExportCsv = { vm.exportCsvAndShare(filteredOnly = true) },
               onExportPdf = { vm.exportPdfAndShare(state.reportFilter.summaryLabel(state.isBn), filteredOnly = true) },
               onExportXlsx = { vm.exportXlsxAndShare(filteredOnly = true) },
@@ -451,38 +617,38 @@ private fun ExpenseManagerRoot(vm: MainViewModel, state: MainUiState) {
       ledgerEntries = txLedger,
       attachments = txAtts,
       splits = txSplits,
-      onDismiss = { selectedTx = null },
+      onDismiss = { selectedTxId = null },
       onEdit = {
-        selectedTx = null
+        selectedTxId = null
         editorSeed = TransactionEditorSeed.fromTransaction(
           tx, curDec, duplicate = false, splits = txSplits, destDecimals = destCurDec, attachments = txAtts
         )
       },
       onDuplicate = {
-        selectedTx = null
+        selectedTxId = null
         editorSeed = TransactionEditorSeed.fromTransaction(
           tx, curDec, duplicate = true, splits = txSplits, destDecimals = destCurDec
         )
       },
       onRefund = {
-        selectedTx = null
+        selectedTxId = null
         editorSeed = TransactionEditorSeed(
           initialType = TransactionType.REFUND,
           amountInput = MoneyMath.minorToEditableString(tx.amountMinor, curDec),
           accountId = tx.accountId,
           categoryId = tx.categoryId,
           subcategoryId = tx.subcategoryId,
-          description = "Refund: ${tx.description}",
+          description = if (state.isBn) "রিফান্ড: ${tx.description}" else "Refund: ${tx.description}",
           relatedTransactionId = tx.id,
         )
       },
       onReverse = {
         vm.reverseTransaction(tx.id)
-        selectedTx = null
+        selectedTxId = null
       },
       onDelete = {
         vm.deleteTransaction(tx.id)
-        selectedTx = null
+        selectedTxId = null
       },
       onDeleteAttachment = { attId ->
         vm.deleteAttachment(attId)
@@ -497,7 +663,9 @@ private fun ExpenseManagerRoot(vm: MainViewModel, state: MainUiState) {
       onConfirmToEditor = { parsed ->
         showVoiceSheet = false
         val matchedCat = parsed.categoryHint?.let { hint ->
-          state.categories.firstOrNull { it.parentId == null && it.name.equals(hint, ignoreCase = true) }
+          state.categories.firstOrNull {
+            it.parentId == null && (it.name.equals(hint, ignoreCase = true) || it.nameBn.equals(hint, ignoreCase = true))
+          }
         }
         val matchedAcc = parsed.accountHint?.let { hint ->
           state.accounts.firstOrNull { it.isActive && (it.name.contains(hint, ignoreCase = true) || it.accountType.equals(hint, ignoreCase = true)) }

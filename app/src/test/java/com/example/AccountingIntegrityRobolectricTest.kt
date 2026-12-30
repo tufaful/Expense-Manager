@@ -299,4 +299,61 @@ class AccountingIntegrityRobolectricTest {
     assertTrue(updatedRule.nextDueDate > now)
     assertEquals(1, db.planningDao().getAllOccurrences().size)
   }
+
+  @Test
+  fun repository_enforcesAccountCurrencyLockBaseSwitchRecalculationSavingsOverdraftAndEmptyTrash(): Unit = runBlocking {
+    val now = System.currentTimeMillis()
+    val usdAcc = AccountEntity(id = "acc_lock", name = "USD Wallet", accountType = "CASH", currencyId = usd.id, openingBalanceMinor = 5_000L)
+    repo.saveAccount(usdAcc).getOrThrow()
+
+    // Record $10 expense -> converted at 120 BDT/USD = 120,000 BDT minor
+    val tx = repo.saveTransaction(
+      type = TransactionType.EXPENSE,
+      amountMinor = 1_000L,
+      accountId = usdAcc.id,
+      categoryId = "cat_food",
+      dateMillis = now,
+      description = "Snack",
+    ).getOrThrow()
+    assertEquals(120_000L, tx.baseAmountMinor)
+
+    // Attempt to change account currency while transactions exist -> rejected
+    val currencySwitch = repo.saveAccount(usdAcc.copy(currencyId = bdt.id))
+    assertTrue(currencySwitch.isFailure)
+
+    // Switch base currency to USD -> existing tx recalculates baseAmountMinor to native USD 1,000 minor and rate = "1"
+    repo.saveCurrency(usd, makeBase = true)
+    val reloadedTx = db.transactionDao().getById(tx.id)!!
+    assertEquals(1_000L, reloadedTx.baseAmountMinor)
+    assertEquals("1", reloadedTx.exchangeRate)
+
+    // Savings overdraft rejected
+    val goal = SavingsGoalEntity(id = "g_over", name = "Trip", targetMinor = 50_000L, currentMinor = 10_000L, currencyId = bdt.id)
+    repo.saveGoal(goal)
+    val overdraft = repo.recordSavingsContribution(goal.id, amountMinor = 15_000L, isWithdrawal = true, note = "Too much")
+    assertTrue(overdraft.isFailure)
+    assertEquals(10_000L, db.planningDao().getGoalById(goal.id)!!.currentMinor)
+
+    // Trash + emptyTrash deletes trashed records & receipt files cleanly while keeping active records
+    val receiptsDir = java.io.File(ApplicationProvider.getApplicationContext<android.content.Context>().filesDir, "test_receipts").apply { mkdirs() }
+    val trashedReceipt = java.io.File(receiptsDir, "trashed.jpg").apply { writeText("img") }
+    val trashedTx = repo.saveTransaction(
+      type = TransactionType.EXPENSE,
+      amountMinor = 500L,
+      accountId = usdAcc.id,
+      categoryId = "cat_food",
+      dateMillis = now - 500L,
+      description = "To trash",
+      attachmentPaths = listOf(trashedReceipt.absolutePath),
+      syncAttachments = true,
+    ).getOrThrow()
+    repo.softDeleteTransaction(trashedTx.id)
+    assertTrue(db.transactionDao().getById(trashedTx.id)?.deletedAt != null)
+
+    repo.emptyTrash(receiptsDir)
+    assertNull(db.transactionDao().getById(trashedTx.id))
+    assertFalse(trashedReceipt.exists())
+    assertNotNull(db.transactionDao().getById(tx.id))
+    receiptsDir.deleteRecursively()
+  }
 }

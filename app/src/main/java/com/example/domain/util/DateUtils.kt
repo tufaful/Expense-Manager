@@ -32,6 +32,52 @@ object DateUtils {
     return cal.timeInMillis
   }
 
+  /**
+   * Material 3 DatePicker / DateRangePicker returns epoch millis at UTC midnight for the chosen calendar date.
+   * Extract YEAR/MONTH/DAY in UTC and map them onto the device's local timezone so negative UTC offsets never shift -1 day.
+   */
+  fun utcDateMillisToLocalStartOfDay(utcMillis: Long): Long {
+    val utc = Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply { timeInMillis = utcMillis }
+    return Calendar.getInstance().apply {
+      set(Calendar.YEAR, utc.get(Calendar.YEAR))
+      set(Calendar.MONTH, utc.get(Calendar.MONTH))
+      set(Calendar.DAY_OF_MONTH, utc.get(Calendar.DAY_OF_MONTH))
+      set(Calendar.HOUR_OF_DAY, 0)
+      set(Calendar.MINUTE, 0)
+      set(Calendar.SECOND, 0)
+      set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+  }
+
+  fun utcDateMillisToLocalEndOfDay(utcMillis: Long): Long = endOfDay(utcDateMillisToLocalStartOfDay(utcMillis))
+
+  fun utcDateMillisPreservingTime(utcMillis: Long, existingLocalMillis: Long): Long {
+    val utc = Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply { timeInMillis = utcMillis }
+    val oldLocal = Calendar.getInstance().apply { timeInMillis = existingLocalMillis }
+    return Calendar.getInstance().apply {
+      set(Calendar.YEAR, utc.get(Calendar.YEAR))
+      set(Calendar.MONTH, utc.get(Calendar.MONTH))
+      set(Calendar.DAY_OF_MONTH, utc.get(Calendar.DAY_OF_MONTH))
+      set(Calendar.HOUR_OF_DAY, oldLocal.get(Calendar.HOUR_OF_DAY))
+      set(Calendar.MINUTE, oldLocal.get(Calendar.MINUTE))
+      set(Calendar.SECOND, 0)
+      set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+  }
+
+  fun localMillisToUtcDatePickerMillis(localMillis: Long): Long {
+    val local = Calendar.getInstance().apply { timeInMillis = localMillis }
+    return Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+      set(Calendar.YEAR, local.get(Calendar.YEAR))
+      set(Calendar.MONTH, local.get(Calendar.MONTH))
+      set(Calendar.DAY_OF_MONTH, local.get(Calendar.DAY_OF_MONTH))
+      set(Calendar.HOUR_OF_DAY, 0)
+      set(Calendar.MINUTE, 0)
+      set(Calendar.SECOND, 0)
+      set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
+  }
+
   fun periodBounds(period: ReportPeriod, now: Long = System.currentTimeMillis()): Pair<Long, Long> {
     val cal = Calendar.getInstance().apply { timeInMillis = now }
     return when (period) {

@@ -50,6 +50,7 @@ fun DashboardScreen(
   onOpenReceipt: () -> Unit,
   onOpenTransaction: (TransactionEntity) -> Unit,
   onGoToLedger: () -> Unit,
+  onOpenSearch: () -> Unit = onGoToLedger,
   onGoToAccounts: () -> Unit,
   onGoToPlan: (Int) -> Unit,
   onGoToReports: () -> Unit,
@@ -96,7 +97,7 @@ fun DashboardScreen(
           )
         }
         IconButton(
-          onClick = onGoToLedger,
+          onClick = onOpenSearch,
           modifier = Modifier.testTag("dash_search_button"),
         ) {
           Icon(
@@ -109,7 +110,8 @@ fun DashboardScreen(
     )
 
     // Account Switcher: "All" first on the left (default), followed by ordered active accounts (newest -> oldest or custom)
-    if (activeAccounts.size <= 2) {
+    val useSegmented = activeAccounts.size <= 2 && activeAccounts.all { it.name.length <= 10 }
+    if (useSegmented) {
       val segLabels = listOf(strings.all) + activeAccounts.map { it.name }
       val selectedIdx = if (state.dashboardAccountId == null) {
         0
@@ -254,6 +256,7 @@ fun DashboardScreen(
                   ),
                   color = MaterialTheme.colorScheme.onPrimaryContainer,
                   maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.width(2.dp))
                 Icon(
@@ -317,7 +320,7 @@ fun DashboardScreen(
           item {
             CompactToolShortcut(
               label = strings.scanReceipt,
-              icon = Icons.Rounded.DocumentScanner,
+              icon = Icons.Rounded.ReceiptLong,
               testTag = "dash_receipt_button",
               onClick = onOpenReceipt,
             )
@@ -639,6 +642,7 @@ private fun SummaryMetricRow(
         ),
         color = valueColor,
         maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
       )
       Spacer(Modifier.width(4.dp))
       Icon(

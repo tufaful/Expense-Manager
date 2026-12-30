@@ -6,11 +6,14 @@ import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -27,10 +30,10 @@ fun VoiceEntrySheet(
   onConfirmToEditor: (ParsedVoiceEntry) -> Unit,
 ) {
   val strings = LocalStrings.current
-  var voiceLang by remember { mutableStateOf(if (state.isBn) "bn-BD" else "en-US") }
-  var rawText by remember { mutableStateOf("") }
-  var parsed by remember { mutableStateOf<ParsedVoiceEntry?>(null) }
-  var statusMsg by remember { mutableStateOf<String?>(null) }
+  var voiceLang by rememberSaveable { mutableStateOf(if (state.isBn) "bn-BD" else "en-US") }
+  var rawText by rememberSaveable { mutableStateOf("") }
+  val parsed = remember(rawText) { if (rawText.isNotBlank()) VoiceParser.parse(rawText) else null }
+  var statusMsg by rememberSaveable { mutableStateOf<String?>(null) }
 
   val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
     if (result.resultCode == Activity.RESULT_OK) {
@@ -38,7 +41,6 @@ fun VoiceEntrySheet(
       val best = matches?.firstOrNull().orEmpty()
       if (best.isNotBlank()) {
         rawText = best
-        parsed = VoiceParser.parse(best)
         statusMsg = null
       }
     }
@@ -52,6 +54,8 @@ fun VoiceEntrySheet(
     Column(
       modifier = Modifier
         .fillMaxWidth()
+        .verticalScroll(rememberScrollState())
+        .imePadding()
         .padding(horizontal = 16.dp)
         .padding(bottom = 28.dp),
       verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -86,7 +90,11 @@ fun VoiceEntrySheet(
             }
             speechLauncher.launch(intent)
           }.onFailure {
-            statusMsg = "Speech recognition engine is unavailable on this device. You can type below to parse."
+            statusMsg = if (state.isBn) {
+              "এই ডিভাইসে ভয়েস রিকগনিশন পাওয়া যায়নি। নিচে লিখেও পার্স করতে পারবেন।"
+            } else {
+              "Speech recognition engine is unavailable on this device. You can type below to parse."
+            }
           }
         },
         modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
@@ -103,23 +111,41 @@ fun VoiceEntrySheet(
 
       OutlinedTextField(
         value = rawText,
-        onValueChange = {
-          rawText = it
-          parsed = if (it.isNotBlank()) VoiceParser.parse(it) else null
-        },
-        label = { Text("Transcript (editable)") },
+        onValueChange = { rawText = it },
+        label = { Text(if (state.isBn) "লিখিত বিবরণ (সম্পাদনাযোগ্য)" else "Transcript (editable)") },
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth(),
       )
 
       parsed?.let { p ->
-        com.example.ui.components.IosGroupedSection(header = "Parsed Preview (confirm before saving)") {
+        com.example.ui.components.IosGroupedSection(
+          header = if (state.isBn) "শনাক্তকৃত তথ্য (সংরক্ষণের আগে যাচাই করুন)" else "Parsed Preview (confirm before saving)",
+        ) {
           Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Type: ${p.type.label(state.isBn)}", style = MaterialTheme.typography.bodyMedium)
-            Text("Amount: ${p.amountInput.ifEmpty { "—" }}", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
-            Text("Category hint: ${p.categoryHint ?: "—"}", style = MaterialTheme.typography.bodyMedium)
-            if (p.accountHint != null) Text("Account hint: ${p.accountHint}", style = MaterialTheme.typography.bodyMedium)
-            if (p.dateLabel != null) Text("Date: ${p.dateLabel}", style = MaterialTheme.typography.bodyMedium)
+            Text(
+              "${if (state.isBn) "ধরন" else "Type"}: ${p.type.label(state.isBn)}",
+              style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+              "${strings.amount}: ${p.amountInput.ifEmpty { "—" }}",
+              style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+            )
+            Text(
+              "${if (state.isBn) "সম্ভাব্য ক্যাটাগরি" else "Category hint"}: ${p.categoryHint ?: "—"}",
+              style = MaterialTheme.typography.bodyMedium,
+            )
+            if (p.accountHint != null) {
+              Text(
+                "${if (state.isBn) "সম্ভাব্য অ্যাকাউন্ট" else "Account hint"}: ${p.accountHint}",
+                style = MaterialTheme.typography.bodyMedium,
+              )
+            }
+            if (p.dateLabel != null) {
+              Text(
+                "${strings.date}: ${p.dateLabel}",
+                style = MaterialTheme.typography.bodyMedium,
+              )
+            }
           }
         }
         Button(

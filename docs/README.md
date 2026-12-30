@@ -10,6 +10,7 @@ Welcome! Whether you are using **Expense Manager** on your phone, moving your da
 - [Security & Privacy Guide](security/SECURITY_AND_PRIVACY.md) — See exactly how the app protects your privacy offline with zero `INTERNET` permission.
 
 ## For Releases, Publishing & Contributors
+- [Google Play Store Publishing Guide (বাংলা)](product/PLAY_STORE_PUBLISHING_GUIDE.md) — Step-by-step checklist for GitHub Pages, keystore, AAB release, Play Console forms, and rollout.
 - [Release & Download Guide](product/RELEASE_GUIDE.md) — Choose the right APK/AAB or set up automated GitHub Releases.
 - [Test Plan & Change Log](product/TEST_BUILD_CHANGELOG.md) — Review what is tested and what changed over time.
 - [System Architecture](architecture/SYSTEM_ARCHITECTURE.md) — High-level overview of how the app is organized under the hood.
@@ -17,5 +18,6 @@ Welcome! Whether you are using **Expense Manager** on your phone, moving your da
 
 ## Repository Home & Policies
 - [Home & Quick Download Guide](../README.md)
+- [Privacy Policy (English / বাংলা)](../PRIVACY_POLICY.md) • [GitHub Pages HTML](privacy-policy.html)
 - [Contributing Guidelines](../CONTRIBUTING.md)
 - [Security Policy](../SECURITY.md)

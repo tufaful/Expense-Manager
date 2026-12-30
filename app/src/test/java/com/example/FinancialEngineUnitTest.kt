@@ -699,4 +699,78 @@ class FinancialEngineUnitTest {
     assertEquals(80000L, filteredRun[tx2.id])
     assertEquals(80000L, filteredRun[tx4Rev.id])
   }
+
+  @Test
+  fun dateUtils_utcPickerConversionsPreserveCalendarDayInNegativeTimezone() {
+    val prevTz = java.util.TimeZone.getDefault()
+    try {
+      java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/New_York"))
+      val utcCal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
+        set(2026, java.util.Calendar.MARCH, 15, 0, 0, 0)
+        set(java.util.Calendar.MILLISECOND, 0)
+      }
+      val utcPickerMillis = utcCal.timeInMillis
+
+      val localStart = DateUtils.utcDateMillisToLocalStartOfDay(utcPickerMillis)
+      val localEnd = DateUtils.utcDateMillisToLocalEndOfDay(utcPickerMillis)
+      val startCal = java.util.Calendar.getInstance().apply { timeInMillis = localStart }
+      assertEquals(2026, startCal.get(java.util.Calendar.YEAR))
+      assertEquals(java.util.Calendar.MARCH, startCal.get(java.util.Calendar.MONTH))
+      assertEquals(15, startCal.get(java.util.Calendar.DAY_OF_MONTH))
+      assertEquals(0, startCal.get(java.util.Calendar.HOUR_OF_DAY))
+      assertEquals(0, startCal.get(java.util.Calendar.MINUTE))
+
+      val endCal = java.util.Calendar.getInstance().apply { timeInMillis = localEnd }
+      assertEquals(15, endCal.get(java.util.Calendar.DAY_OF_MONTH))
+      assertEquals(23, endCal.get(java.util.Calendar.HOUR_OF_DAY))
+      assertEquals(59, endCal.get(java.util.Calendar.MINUTE))
+
+      val existingAt1435 = java.util.Calendar.getInstance().apply {
+        set(2026, java.util.Calendar.JANUARY, 1, 14, 35, 0)
+        set(java.util.Calendar.MILLISECOND, 0)
+      }.timeInMillis
+      val preserved = DateUtils.utcDateMillisPreservingTime(utcPickerMillis, existingAt1435)
+      val presCal = java.util.Calendar.getInstance().apply { timeInMillis = preserved }
+      assertEquals(15, presCal.get(java.util.Calendar.DAY_OF_MONTH))
+      assertEquals(14, presCal.get(java.util.Calendar.HOUR_OF_DAY))
+      assertEquals(35, presCal.get(java.util.Calendar.MINUTE))
+
+      assertEquals(utcPickerMillis, DateUtils.localMillisToUtcDatePickerMillis(preserved))
+    } finally {
+      java.util.TimeZone.setDefault(prevTz)
+    }
+  }
+
+  @Test
+  fun moneyMath_respectsCustomDecimalAndThousandSeparators() {
+    assertEquals(
+      123456L,
+      MoneyMath.parseToMinorUnits("1.234,56", decimalPlaces = 2, decimalSeparator = ",", thousandSeparator = "."),
+    )
+    assertEquals(
+      12345L,
+      MoneyMath.parseToMinorUnits("১২৩,৪৫", decimalPlaces = 2, decimalSeparator = ",", thousandSeparator = "."),
+    )
+    assertEquals(
+      123450L,
+      MoneyMath.parseToMinorUnits("1,234.50", decimalPlaces = 2, decimalSeparator = ".", thousandSeparator = ","),
+    )
+  }
+
+  @Test
+  fun analytics_resolveRateHandlesDirectInverseAndTriangulatedRates() {
+    val eur = CurrencyEntity(id = "curr_eur", code = "EUR", name = "Euro", symbol = "€", decimalPlaces = 2)
+    val rates = listOf(
+      CurrencyRateEntity(id = "r1", fromCurrencyId = usd.id, toCurrencyId = bdt.id, rate = "120"),
+      CurrencyRateEntity(id = "r2", fromCurrencyId = eur.id, toCurrencyId = bdt.id, rate = "132"),
+    )
+    assertEquals("1", AnalyticsCalculator.resolveRate(bdt.id, bdt.id, rates, bdt.id))
+    assertEquals("120", AnalyticsCalculator.resolveRate(usd.id, bdt.id, rates, bdt.id))
+    // Inverse: BDT -> USD = 1 / 120 = 0.008333...
+    val inv = AnalyticsCalculator.resolveRate(bdt.id, usd.id, rates, bdt.id)!!.toBigDecimal()
+    assertTrue(inv > java.math.BigDecimal("0.0083") && inv < java.math.BigDecimal("0.0084"))
+    // Triangulated via base BDT: EUR -> USD = 132 / 120 = 1.1
+    val tri = AnalyticsCalculator.resolveRate(eur.id, usd.id, rates, bdt.id)!!.toBigDecimal()
+    assertEquals(0, tri.compareTo(java.math.BigDecimal("1.1")))
+  }
 }

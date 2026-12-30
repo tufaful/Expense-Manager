@@ -42,6 +42,7 @@ import com.example.data.local.CurrencyEntity
 import com.example.data.local.ExpenseDatabase
 import com.example.data.repository.BackupPreview
 import com.example.data.repository.BackupScope
+import com.example.domain.service.AnalyticsCalculator
 import com.example.domain.util.DateUtils
 import com.example.domain.util.MoneyMath
 import com.example.security.BiometricHelper
@@ -49,6 +50,9 @@ import com.example.ui.components.MiuiCard
 import com.example.ui.state.MainUiState
 import com.example.ui.state.MainViewModel
 import com.example.ui.theme.FinanceTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun CurrenciesScreen(state: MainUiState, vm: MainViewModel, onBack: () -> Unit) {
@@ -76,10 +80,13 @@ fun CurrenciesScreen(state: MainUiState, vm: MainViewModel, onBack: () -> Unit) 
         item {
           val fromCur = state.currencyMap[calcFromId] ?: state.currencies.first()
           val baseCur = state.baseCurrency
-          val rateStr = if (fromCur.id == baseCur.id) "1" else {
-            state.rates.firstOrNull { it.fromCurrencyId == fromCur.id && it.toCurrencyId == baseCur.id }?.rate ?: "1"
-          }
-          val fromMinor = MoneyMath.parseToMinorUnits(calcAmount, fromCur.decimalPlaces) ?: 0L
+          val rateStr = AnalyticsCalculator.resolveRate(fromCur.id, baseCur.id, state.rates, baseCur.id) ?: "1"
+          val fromMinor = MoneyMath.parseToMinorUnits(
+            calcAmount,
+            fromCur.decimalPlaces,
+            fromCur.decimalSeparator,
+            fromCur.thousandSeparator,
+          ) ?: 0L
           val convertedMinor = MoneyMath.convertMinorUnits(fromMinor, fromCur.decimalPlaces, baseCur.decimalPlaces, rateStr)
           MiuiCard(modifier = Modifier.fillMaxWidth()) {
             Text(if (state.isBn) "মুদ্রা রূপান্তর ক্যালকুলেটর" else "Currency Converter", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
@@ -93,14 +100,14 @@ fun CurrenciesScreen(state: MainUiState, vm: MainViewModel, onBack: () -> Unit) 
             OutlinedTextField(
               value = calcAmount,
               onValueChange = { calcAmount = it },
-              label = { Text("${fromCur.code} amount") },
+              label = { Text(if (state.isBn) "${fromCur.code} পরিমাণ" else "${fromCur.code} amount") },
               keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
               singleLine = true,
               modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(6.dp))
             Text(
-              "≈ ${MoneyMath.format(amountMinor = convertedMinor, symbol = baseCur.symbol, decimalPlaces = baseCur.decimalPlaces, symbolBefore = baseCur.symbolBefore, thousandSeparator = baseCur.thousandSeparator, decimalSeparator = baseCur.decimalSeparator, useBengaliDigits = state.useBnDigits)} ${baseCur.code}  (rate: $rateStr)",
+              "≈ ${MoneyMath.format(amountMinor = convertedMinor, symbol = baseCur.symbol, decimalPlaces = baseCur.decimalPlaces, symbolBefore = baseCur.symbolBefore, thousandSeparator = baseCur.thousandSeparator, decimalSeparator = baseCur.decimalSeparator, useBengaliDigits = state.useBnDigits)} ${baseCur.code}  (${if (state.isBn) "হার" else "rate"}: $rateStr)",
               style = MaterialTheme.typography.titleSmall,
               color = FinanceTheme.colors.savings,
             )
@@ -113,16 +120,30 @@ fun CurrenciesScreen(state: MainUiState, vm: MainViewModel, onBack: () -> Unit) 
           Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column {
               Text("${cur.symbol}  ${cur.code} — ${cur.name}", style = MaterialTheme.typography.titleMedium)
-              val pos = if (cur.symbolBefore) "Before" else "After"
-              Text("Decimals: ${cur.decimalPlaces} • Symbol: $pos • Sep: '${cur.thousandSeparator}'/'${cur.decimalSeparator}'", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+              val pos = if (cur.symbolBefore) {
+                if (state.isBn) "আগে" else "Before"
+              } else {
+                if (state.isBn) "পরে" else "After"
+              }
+              Text(
+                if (state.isBn) "দশমিক: ${cur.decimalPlaces} • চিহ্ন: $pos • বিভাজক: '${cur.thousandSeparator}'/'${cur.decimalSeparator}'"
+                else "Decimals: ${cur.decimalPlaces} • Symbol: $pos • Sep: '${cur.thousandSeparator}'/'${cur.decimalSeparator}'",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
             }
             if (cur.id == state.baseCurrency.id) {
               Surface(shape = RoundedCornerShape(8.dp), color = FinanceTheme.colors.incomeContainer) {
-                Text("BASE", color = FinanceTheme.colors.income, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                Text(
+                  if (state.isBn) "মূল" else "BASE",
+                  color = FinanceTheme.colors.income,
+                  style = MaterialTheme.typography.labelSmall,
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                )
               }
             } else {
               TextButton(onClick = { vm.saveCurrency(cur.copy(isBase = true), makeBase = true) }) {
-                Text("Set Base")
+                Text(if (state.isBn) "মূল মুদ্রা করুন" else "Set Base")
               }
             }
           }
@@ -155,43 +176,54 @@ fun CurrenciesScreen(state: MainUiState, vm: MainViewModel, onBack: () -> Unit) 
     var symbolBefore by remember { mutableStateOf(true) }
     var thousandSep by remember { mutableStateOf(",") }
     var decimalSep by remember { mutableStateOf(".") }
+    var formError by remember { mutableStateOf<String?>(null) }
     AlertDialog(
       onDismissRequest = { showAddCurrency = false },
       title = { Text(strings.addCurrency) },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          OutlinedTextField(value = code, onValueChange = { code = it.uppercase().take(5) }, label = { Text("Code (e.g. JPY)") }, singleLine = true)
-          OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") }, singleLine = true)
-          OutlinedTextField(value = symbol, onValueChange = { symbol = it.take(4) }, label = { Text("Symbol (e.g. ¥)") }, singleLine = true)
-          OutlinedTextField(value = dec, onValueChange = { dec = it }, label = { Text("Decimal Places (0-4)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+        Column(
+          modifier = Modifier.verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          OutlinedTextField(value = code, onValueChange = { code = it.uppercase().take(5); formError = null }, label = { Text(if (state.isBn) "কোড (যেমন JPY)" else "Code (e.g. JPY)") }, singleLine = true)
+          OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(if (state.isBn) "নাম" else "Name") }, singleLine = true)
+          OutlinedTextField(value = symbol, onValueChange = { symbol = it.take(4); formError = null }, label = { Text(if (state.isBn) "চিহ্ন (যেমন ¥)" else "Symbol (e.g. ¥)") }, singleLine = true)
+          OutlinedTextField(value = dec, onValueChange = { dec = it }, label = { Text(if (state.isBn) "দশমিক ঘর (0-4)" else "Decimal Places (0-4)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = symbolBefore, onClick = { symbolBefore = true }, label = { Text("Symbol Before") })
-            FilterChip(selected = !symbolBefore, onClick = { symbolBefore = false }, label = { Text("After") })
+            FilterChip(selected = symbolBefore, onClick = { symbolBefore = true }, label = { Text(if (state.isBn) "চিহ্ন আগে" else "Symbol Before") })
+            FilterChip(selected = !symbolBefore, onClick = { symbolBefore = false }, label = { Text(if (state.isBn) "চিহ্ন পরে" else "After") })
           }
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(value = thousandSep, onValueChange = { thousandSep = it.take(1) }, label = { Text("Thousand Sep") }, singleLine = true, modifier = Modifier.weight(1f))
-            OutlinedTextField(value = decimalSep, onValueChange = { decimalSep = it.take(1) }, label = { Text("Decimal Sep") }, singleLine = true, modifier = Modifier.weight(1f))
+            OutlinedTextField(value = thousandSep, onValueChange = { thousandSep = it.take(1) }, label = { Text(if (state.isBn) "হাজার বিভাজক" else "Thousand Sep") }, singleLine = true, modifier = Modifier.weight(1f))
+            OutlinedTextField(value = decimalSep, onValueChange = { decimalSep = it.take(1) }, label = { Text(if (state.isBn) "দশমিক বিভাজক" else "Decimal Sep") }, singleLine = true, modifier = Modifier.weight(1f))
+          }
+          if (formError != null) {
+            Text(formError!!, color = FinanceTheme.colors.expense, style = MaterialTheme.typography.labelSmall)
           }
         }
       },
       confirmButton = {
         TextButton(onClick = {
-          if (code.isNotBlank() && symbol.isNotBlank()) {
-            vm.saveCurrency(
-              CurrencyEntity(
-                id = "curr_${code.lowercase()}",
-                code = code.trim(),
-                name = name.trim().ifBlank { code.trim() },
-                symbol = symbol.trim(),
-                decimalPlaces = (dec.toIntOrNull() ?: 2).coerceIn(0, 4),
-                symbolBefore = symbolBefore,
-                thousandSeparator = thousandSep.ifEmpty { "," },
-                decimalSeparator = decimalSep.ifEmpty { "." },
-                isCustom = true,
-              ),
-              makeBase = false,
-            )
-            showAddCurrency = false
+          when {
+            code.isBlank() -> formError = if (state.isBn) "মুদ্রার কোড লিখুন (যেমন USD, JPY)।" else "Enter a currency code (e.g. USD, JPY)."
+            symbol.isBlank() -> formError = if (state.isBn) "মুদ্রার চিহ্ন লিখুন (যেমন $, ¥)।" else "Enter a currency symbol (e.g. $, ¥)."
+            else -> {
+              vm.saveCurrency(
+                CurrencyEntity(
+                  id = "curr_${code.trim().lowercase()}",
+                  code = code.trim(),
+                  name = name.trim().ifBlank { code.trim() },
+                  symbol = symbol.trim(),
+                  decimalPlaces = (dec.toIntOrNull() ?: 2).coerceIn(0, 4),
+                  symbolBefore = symbolBefore,
+                  thousandSeparator = thousandSep.ifEmpty { "," },
+                  decimalSeparator = decimalSep.ifEmpty { "." },
+                  isCustom = true,
+                ),
+                makeBase = false,
+              )
+              showAddCurrency = false
+            }
           }
         }) { Text(strings.save) }
       },
@@ -202,25 +234,61 @@ fun CurrenciesScreen(state: MainUiState, vm: MainViewModel, onBack: () -> Unit) 
   if (showAddRate) {
     var fromId by remember { mutableStateOf(state.currencies.firstOrNull { it.id != state.baseCurrency.id }?.id ?: state.baseCurrency.id) }
     var rateText by remember { mutableStateOf("") }
+    var rateError by remember { mutableStateOf<String?>(null) }
+    val foreignCurrencies = remember(state.currencies, state.baseCurrency.id) {
+      state.currencies.filter { it.id != state.baseCurrency.id }
+    }
     AlertDialog(
       onDismissRequest = { showAddRate = false },
       title = { Text("${strings.addRate} → ${state.baseCurrency.code}") },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(state.currencies.filter { it.id != state.baseCurrency.id }) { c ->
-              FilterChip(selected = fromId == c.id, onClick = { fromId = c.id }, label = { Text(c.code) })
+        Column(
+          modifier = Modifier.verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          if (foreignCurrencies.isEmpty()) {
+            Text(
+              if (state.isBn) "বিনিময় হার যোগ করতে প্রথমে আরেকটি মুদ্রা যোগ করুন।" else "Add another currency first to set an exchange rate.",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          } else {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+              items(foreignCurrencies) { c ->
+                FilterChip(selected = fromId == c.id, onClick = { fromId = c.id; rateError = null }, label = { Text(c.code) })
+              }
             }
+            val selCode = state.currencyMap[fromId]?.code ?: ""
+            OutlinedTextField(
+              value = rateText,
+              onValueChange = { rateText = it; rateError = null },
+              label = {
+                Text(
+                  if (state.isBn) "১ $selCode = কত ${state.baseCurrency.code}?"
+                  else "1 $selCode = ? ${state.baseCurrency.code}",
+                )
+              },
+              isError = rateError != null,
+              supportingText = rateError?.let { msg -> { Text(msg) } },
+              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+              singleLine = true,
+            )
           }
-          OutlinedTextField(value = rateText, onValueChange = { rateText = it }, label = { Text("1 selected = ? ${state.baseCurrency.code}") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true)
         }
       },
       confirmButton = {
-        TextButton(onClick = {
-          val parsed = MoneyMath.parsePositiveRate(rateText) ?: return@TextButton
-          vm.addExchangeRate(fromId, state.baseCurrency.id, parsed.toPlainString(), null)
-          showAddRate = false
-        }) { Text(strings.save) }
+        TextButton(
+          enabled = foreignCurrencies.isNotEmpty(),
+          onClick = {
+            val parsed = MoneyMath.parsePositiveRate(rateText)
+            if (parsed == null) {
+              rateError = if (state.isBn) "০ এর চেয়ে বড় একটি সঠিক বিনিময় হার লিখুন।" else "Enter a valid positive exchange rate."
+              return@TextButton
+            }
+            vm.addExchangeRate(fromId, state.baseCurrency.id, parsed.toPlainString(), null)
+            showAddRate = false
+          },
+        ) { Text(strings.save) }
       },
       dismissButton = { TextButton(onClick = { showAddRate = false }) { Text(strings.cancel) } },
     )
@@ -231,39 +299,58 @@ fun CurrenciesScreen(state: MainUiState, vm: MainViewModel, onBack: () -> Unit) 
 fun BackupRestoreScreen(state: MainUiState, vm: MainViewModel, onBack: () -> Unit) {
   val strings = LocalStrings.current
   val context = LocalContext.current
+  val scope = rememberCoroutineScope()
   var password by remember { mutableStateOf("") }
   var selectedScope by remember { mutableStateOf(BackupScope.FULL) }
   var pendingBytes by remember { mutableStateOf<Pair<String, ByteArray>?>(null) }
   var restorePreview by remember { mutableStateOf<Pair<String, BackupPreview>?>(null) }
+  var isPreviewing by remember { mutableStateOf(false) }
   var errorMsg by remember { mutableStateOf<String?>(null) }
 
   val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
     if (uri != null) {
-      runCatching {
-        val maxBytes = 60 * 1024 * 1024
-        val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
-          val out = java.io.ByteArrayOutputStream()
-          val buf = ByteArray(8192)
-          var total = 0
-          while (true) {
-            val n = input.read(buf)
-            if (n <= 0) break
-            total += n
-            require(total <= maxBytes) { "Backup file exceeds maximum safe size (60 MB)." }
-            out.write(buf, 0, n)
+      scope.launch {
+        isPreviewing = true
+        try {
+          val maxBytes = 60 * 1024 * 1024
+          val readRes = withContext(Dispatchers.IO) {
+            runCatching {
+              val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                var total = 0
+                while (true) {
+                  val n = input.read(buf)
+                  if (n <= 0) break
+                  total += n
+                  require(total <= maxBytes) {
+                    if (state.isBn) "ব্যাকআপ ফাইল সর্বোচ্চ নিরাপদ সীমা (৬০ MB) ছাড়িয়ে গেছে।"
+                    else "Backup file exceeds maximum safe size (60 MB)."
+                  }
+                  out.write(buf, 0, n)
+                }
+                out.toByteArray()
+              } ?: ByteArray(0)
+              (uri.lastPathSegment ?: "backup") to bytes
+            }
           }
-          out.toByteArray()
-        } ?: ByteArray(0)
-        val name = uri.lastPathSegment ?: "backup"
-        val res = vm.previewBackupBytes(bytes, password.takeIf { it.isNotBlank() })
-        if (res.isSuccess) {
-          restorePreview = name to res.getOrThrow()
-          errorMsg = null
-        } else {
-          pendingBytes = name to bytes
-          errorMsg = res.exceptionOrNull()?.message
+          readRes.onFailure {
+            errorMsg = it.message
+          }.onSuccess { (name, bytes) ->
+            val res = vm.previewBackupBytesAsync(bytes, password.takeIf { it.isNotBlank() })
+            if (res.isSuccess) {
+              restorePreview = name to res.getOrThrow()
+              pendingBytes = null
+              errorMsg = null
+            } else {
+              pendingBytes = name to bytes
+              errorMsg = res.exceptionOrNull()?.message
+            }
+          }
+        } finally {
+          isPreviewing = false
         }
-      }.onFailure { errorMsg = it.message }
+      }
     }
   }
 
@@ -278,14 +365,22 @@ fun BackupRestoreScreen(state: MainUiState, vm: MainViewModel, onBack: () -> Uni
           Text(strings.createEncryptedBackup, style = MaterialTheme.typography.titleMedium)
           Spacer(Modifier.height(6.dp))
           Text(
-            "Supports full AES-256-GCM encrypted ZIP archives bundling database + receipt photos, or partial scopes below.",
+            if (state.isBn) {
+              "ডাটাবেস ও রিসিপ্ট ছবিসহ সম্পূর্ণ AES-256-GCM এনক্রিপ্টেড ZIP ব্যাকআপ অথবা নিচের আংশিক পরিসর বেছে নিন।"
+            } else {
+              "Supports full AES-256-GCM encrypted ZIP archives bundling database + receipt photos, or partial scopes below."
+            },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
           Spacer(Modifier.height(10.dp))
           LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(BackupScope.entries) { sc ->
-              FilterChip(selected = selectedScope == sc, onClick = { selectedScope = sc }, label = { Text(sc.label) })
+              FilterChip(
+                selected = selectedScope == sc,
+                onClick = { selectedScope = sc },
+                label = { Text(localizedBackupScope(sc, state.isBn)) },
+              )
             }
           }
           Spacer(Modifier.height(10.dp))
@@ -300,9 +395,14 @@ fun BackupRestoreScreen(state: MainUiState, vm: MainViewModel, onBack: () -> Uni
           Spacer(Modifier.height(12.dp))
           Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(
+              enabled = !state.isBackingUp,
               onClick = {
                 if (password.isNotEmpty() && password.length < 6) {
-                  errorMsg = "Password must be at least 6 characters for AES-256-GCM encryption."
+                  errorMsg = if (state.isBn) {
+                    "AES-256-GCM এনক্রিপশনের জন্য পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।"
+                  } else {
+                    "Password must be at least 6 characters for AES-256-GCM encryption."
+                  }
                   return@Button
                 }
                 errorMsg = null
@@ -311,34 +411,63 @@ fun BackupRestoreScreen(state: MainUiState, vm: MainViewModel, onBack: () -> Uni
               shape = RoundedCornerShape(12.dp),
               modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("create_backup_button"),
             ) {
-              Icon(Icons.Rounded.EnhancedEncryption, contentDescription = null, modifier = Modifier.size(18.dp))
+              if (state.isBackingUp) {
+                CircularProgressIndicator(
+                  modifier = Modifier.size(16.dp),
+                  strokeWidth = 2.dp,
+                  color = MaterialTheme.colorScheme.onPrimary,
+                )
+              } else {
+                Icon(Icons.Rounded.EnhancedEncryption, contentDescription = null, modifier = Modifier.size(18.dp))
+              }
               Spacer(Modifier.width(6.dp))
-              Text(if (password.length >= 6) "Encrypted" else "Create")
+              Text(
+                when {
+                  state.isBackingUp -> if (state.isBn) "প্রস্তুত হচ্ছে..." else "Working..."
+                  password.length >= 6 -> if (state.isBn) "এনক্রিপ্টেড" else "Encrypted"
+                  else -> if (state.isBn) "তৈরি করুন" else "Create"
+                },
+              )
             }
             OutlinedButton(
+              enabled = !state.isBackingUp && !isPreviewing,
               onClick = { filePicker.launch(arrayOf("*/*")) },
               shape = RoundedCornerShape(12.dp),
               modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("restore_backup_button"),
             ) {
-              Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
+              if (isPreviewing) {
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+              } else {
+                Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
+              }
               Spacer(Modifier.width(6.dp))
-              Text(strings.restoreBackup)
+              Text(if (isPreviewing) (if (state.isBn) "যাচাই হচ্ছে..." else "Reading...") else strings.restoreBackup)
             }
           }
           if (pendingBytes != null) {
             Spacer(Modifier.height(8.dp))
-            TextButton(onClick = {
-              val (name, bytes) = pendingBytes!!
-              val res = vm.previewBackupBytes(bytes, password.takeIf { it.isNotBlank() })
-              if (res.isSuccess) {
-                restorePreview = name to res.getOrThrow()
-                pendingBytes = null
-                errorMsg = null
-              } else {
-                errorMsg = res.exceptionOrNull()?.message
-              }
-            }) {
-              Text("Decrypt with password above")
+            TextButton(
+              enabled = !isPreviewing,
+              onClick = {
+                val (name, bytes) = pendingBytes!!
+                scope.launch {
+                  isPreviewing = true
+                  try {
+                    val res = vm.previewBackupBytesAsync(bytes, password.takeIf { it.isNotBlank() })
+                    if (res.isSuccess) {
+                      restorePreview = name to res.getOrThrow()
+                      pendingBytes = null
+                      errorMsg = null
+                    } else {
+                      errorMsg = res.exceptionOrNull()?.message
+                    }
+                  } finally {
+                    isPreviewing = false
+                  }
+                }
+              },
+            ) {
+              Text(if (state.isBn) "উপরের পাসওয়ার্ড দিয়ে আনলক করুন" else "Decrypt with password above")
             }
           }
           if (errorMsg != null) {
@@ -354,7 +483,12 @@ fun BackupRestoreScreen(state: MainUiState, vm: MainViewModel, onBack: () -> Uni
           Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Column(modifier = Modifier.weight(1f)) {
               Text(h.fileName, style = MaterialTheme.typography.titleSmall)
-              Text("${h.action} • ${h.recordCount} records • ${h.status}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+              Text(
+                if (state.isBn) "${localizedBackupAction(h.action, true)} • ${h.recordCount}টি রেকর্ড • ${localizedBackupStatus(h.status, true)}"
+                else "${h.action} • ${h.recordCount} records • ${h.status}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
             }
             Text(DateUtils.formatShortDate(h.createdAt, state.isBn), style = MaterialTheme.typography.labelSmall)
           }
@@ -366,17 +500,28 @@ fun BackupRestoreScreen(state: MainUiState, vm: MainViewModel, onBack: () -> Uni
   restorePreview?.let { (name, preview) ->
     AlertDialog(
       onDismissRequest = { restorePreview = null },
-      title = { Text("Confirm Restore") },
+      title = { Text(if (state.isBn) "রিস্টোর নিশ্চিত করুন" else "Confirm Restore") },
       text = {
         Text(
-          "Schema v${preview.schemaVersion} (${preview.scope})\n" +
-            "Currencies: ${preview.currencyCount}\n" +
-            "Accounts: ${preview.accountCount}\n" +
-            "Categories: ${preview.categoryCount}\n" +
-            "Transactions: ${preview.transactionCount}\n" +
-            "Budgets: ${preview.budgetCount}, Goals: ${preview.goalCount}, Debts: ${preview.debtCount}\n" +
-            "Bundled Receipts: ${preview.receiptFiles.size}\n\n" +
-            "Records restore atomically using stable IDs without duplicates."
+          if (state.isBn) {
+            "স্কিমা v${preview.schemaVersion} (${preview.scope})\n" +
+              "মুদ্রা: ${preview.currencyCount}\n" +
+              "অ্যাকাউন্ট: ${preview.accountCount}\n" +
+              "ক্যাটাগরি: ${preview.categoryCount}\n" +
+              "লেনদেন: ${preview.transactionCount}\n" +
+              "বাজেট: ${preview.budgetCount}, লক্ষ্য: ${preview.goalCount}, ঋণ: ${preview.debtCount}\n" +
+              "সংযুক্ত রিসিপ্ট: ${preview.receiptFiles.size}\n\n" +
+              "ডুপ্লিকেট ছাড়াই সব তথ্য নিরাপদে পুনরুদ্ধার হবে।"
+          } else {
+            "Schema v${preview.schemaVersion} (${preview.scope})\n" +
+              "Currencies: ${preview.currencyCount}\n" +
+              "Accounts: ${preview.accountCount}\n" +
+              "Categories: ${preview.categoryCount}\n" +
+              "Transactions: ${preview.transactionCount}\n" +
+              "Budgets: ${preview.budgetCount}, Goals: ${preview.goalCount}, Debts: ${preview.debtCount}\n" +
+              "Bundled Receipts: ${preview.receiptFiles.size}\n\n" +
+              "Records restore atomically using stable IDs without duplicates."
+          },
         )
       },
       confirmButton = {
@@ -395,6 +540,7 @@ fun SecuritySettingsScreen(state: MainUiState, vm: MainViewModel, onBack: () -> 
   val strings = LocalStrings.current
   val context = LocalContext.current
   var showSetPin by remember { mutableStateOf(false) }
+  var showDisablePinConfirm by remember { mutableStateOf(false) }
   val canBiometric = remember { BiometricHelper.isBiometricAvailable(context) }
 
   val notifPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -412,11 +558,36 @@ fun SecuritySettingsScreen(state: MainUiState, vm: MainViewModel, onBack: () -> 
         MiuiCard(modifier = Modifier.fillMaxWidth()) {
           Text(strings.privacyDashboard, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
           Spacer(Modifier.height(8.dp))
-          Text("• Network Permission: NONE (100% Offline)", style = MaterialTheme.typography.bodySmall, color = FinanceTheme.colors.income)
-          Text("• OS Auto-Backup: Excluded (backup_rules.xml)", style = MaterialTheme.typography.bodySmall, color = FinanceTheme.colors.income)
-          Text("• PIN Gate: ${if (state.settings.pinEnabled) "Active (PBKDF2)" else "Not Enabled"}", style = MaterialTheme.typography.bodySmall)
-          Text("• Biometric Hardware: ${if (canBiometric) "Available" else "Unavailable"}", style = MaterialTheme.typography.bodySmall)
-          Text("• Cloud Sync Queue: Disabled (${state.outboxCount} pending)", style = MaterialTheme.typography.bodySmall)
+          Text(
+            if (state.isBn) "• ইন্টারনেট অনুমতি: নেই (১০০% অফলাইন)" else "• Network Permission: NONE (100% Offline)",
+            style = MaterialTheme.typography.bodySmall,
+            color = FinanceTheme.colors.income,
+          )
+          Text(
+            if (state.isBn) "• ক্লাউড অটো-ব্যাকআপ: বন্ধ (গোপনীয়তা সুরক্ষিত)" else "• Cloud Auto-Backup: Disabled",
+            style = MaterialTheme.typography.bodySmall,
+            color = FinanceTheme.colors.income,
+          )
+          Text(
+            if (state.isBn) {
+              "• পিন লক: ${if (state.settings.pinEnabled) "চালু আছে" else "চালু নেই"}"
+            } else {
+              "• PIN Lock: ${if (state.settings.pinEnabled) "Active" else "Not Enabled"}"
+            },
+            style = MaterialTheme.typography.bodySmall,
+          )
+          Text(
+            if (state.isBn) {
+              "• বায়োমেট্রিক আনলক: ${if (canBiometric) "পাওয়া যাচ্ছে" else "এই ডিভাইসে নেই"}"
+            } else {
+              "• Biometric Hardware: ${if (canBiometric) "Available" else "Unavailable"}"
+            },
+            style = MaterialTheme.typography.bodySmall,
+          )
+          Text(
+            if (state.isBn) "• ক্লাউড সিঙ্ক: বন্ধ" else "• Cloud Sync: Disabled",
+            style = MaterialTheme.typography.bodySmall,
+          )
         }
       }
 
@@ -425,10 +596,14 @@ fun SecuritySettingsScreen(state: MainUiState, vm: MainViewModel, onBack: () -> 
           Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
               Text(strings.appPinLock, style = MaterialTheme.typography.titleMedium)
-              Text("PBKDF2WithHmacSHA256 salted hash", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+              Text(
+                if (state.isBn) "নিরাপদ এনক্রিপ্টেড পিন যাচাই" else "Salted hash PIN protection",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
             }
             if (state.settings.pinEnabled) {
-              TextButton(onClick = { vm.disablePin() }) { Text(strings.disablePin, color = FinanceTheme.colors.expense) }
+              TextButton(onClick = { showDisablePinConfirm = true }) { Text(strings.disablePin, color = FinanceTheme.colors.expense) }
             }
           }
           Spacer(Modifier.height(10.dp))
@@ -452,7 +627,12 @@ fun SecuritySettingsScreen(state: MainUiState, vm: MainViewModel, onBack: () -> 
             Spacer(Modifier.height(8.dp))
             Text(strings.autoLock, style = MaterialTheme.typography.labelLarge)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-              items(listOf(0 to "Immediate", 30 to "30s", 60 to "1 min", 300 to "5 min")) { (sec, lbl) ->
+              val lockOptions = if (state.isBn) {
+                listOf(0 to "তাৎক্ষণিক", 30 to "৩০ সে.", 60 to "১ মি.", 300 to "৫ মি.")
+              } else {
+                listOf(0 to "Immediate", 30 to "30s", 60 to "1 min", 300 to "5 min")
+              }
+              items(lockOptions) { (sec, lbl) ->
                 FilterChip(
                   selected = state.settings.autoLockSeconds == sec,
                   onClick = { vm.setAutoLockSeconds(sec) },
@@ -471,7 +651,11 @@ fun SecuritySettingsScreen(state: MainUiState, vm: MainViewModel, onBack: () -> 
           Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
               Text(strings.screenshotProtection, style = MaterialTheme.typography.titleSmall)
-              Text("Prevents screenshots & recents preview", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+              Text(
+                if (state.isBn) "স্ক্রিনশট ও রিসেন্ট প্রিভিউ লুকিয়ে রাখে" else "Prevents screenshots & recents preview",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
             }
             Switch(checked = state.settings.screenshotProtection, onCheckedChange = { vm.setScreenshotProtection(it) })
           }
@@ -479,7 +663,11 @@ fun SecuritySettingsScreen(state: MainUiState, vm: MainViewModel, onBack: () -> 
           Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
               Text(strings.hideBalance, style = MaterialTheme.typography.titleSmall)
-              Text("Masks amounts on Dashboard, Ledger & Widgets", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+              Text(
+                if (state.isBn) "ড্যাশবোর্ড, হিসাব ও উইজেটে অঙ্ক লুকায়" else "Masks amounts on Dashboard, Ledger & Widgets",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
             }
             Switch(checked = state.settings.hideBalances, onCheckedChange = { vm.toggleHideBalances() })
           }
@@ -487,7 +675,11 @@ fun SecuritySettingsScreen(state: MainUiState, vm: MainViewModel, onBack: () -> 
           Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
               Text(strings.notificationsLabel, style = MaterialTheme.typography.titleSmall)
-              Text("Offline WorkManager reminders", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+              Text(
+                if (state.isBn) "অফলাইন বাজেট ও বিল রিমাইন্ডার" else "Offline reminders",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
             }
             Switch(
               checked = state.notificationsEnabled,
@@ -507,8 +699,8 @@ fun SecuritySettingsScreen(state: MainUiState, vm: MainViewModel, onBack: () -> 
           Spacer(Modifier.height(8.dp))
           com.example.ui.components.IosSegmentedControl(
             items = listOf(
-              if (state.isBn) "iOS ব্লু" else "iOS Blue",
-              if (state.isBn) "iOS গ্রিন" else "iOS Green",
+              if (state.isBn) "নীল (Sapphire)" else "Sapphire Blue",
+              if (state.isBn) "সবুজ (Emerald)" else "Emerald Green",
             ),
             selectedIndex = if (state.settings.primaryAccent.uppercase() == "EMERALD_ACCENT") 1 else 0,
             onSelect = { idx -> vm.setPrimaryAccent(if (idx == 1) "EMERALD_ACCENT" else "IOS_BLUE") },
@@ -519,10 +711,17 @@ fun SecuritySettingsScreen(state: MainUiState, vm: MainViewModel, onBack: () -> 
 
       item {
         MiuiCard(modifier = Modifier.fillMaxWidth()) {
-          Text("Database Encryption Note", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+          Text(
+            if (state.isBn) "ডাটা সুরক্ষা তথ্য" else "Database Protection Note",
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+          )
           Spacer(Modifier.height(6.dp))
           Text(
-            "Local Room/SQLite relies on Android device-level file-based encryption. Encrypted backups use real AES-256-GCM authenticated encryption. SQLCipher is not bundled in this release.",
+            if (state.isBn) {
+              "আপনার স্থানীয় ডাটাবেস ফোনের বিল্ট-ইন এনক্রিপশন দিয়ে সুরক্ষিত। পাসওয়ার্ডযুক্ত ব্যাকআপ ফাইল AES-256-GCM এনক্রিপশন ব্যবহার করে।"
+            } else {
+              "Local Room/SQLite relies on Android device-level file-based encryption. Password-protected backups use AES-256-GCM encryption."
+            },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -532,27 +731,156 @@ fun SecuritySettingsScreen(state: MainUiState, vm: MainViewModel, onBack: () -> 
   }
 
   if (showSetPin) {
+    val requiresCurrent = state.settings.pinEnabled
+    var currentPin by remember { mutableStateOf("") }
     var pin1 by remember { mutableStateOf("") }
     var pin2 by remember { mutableStateOf("") }
     var err by remember { mutableStateOf<String?>(null) }
+    var lockoutSec by remember { mutableLongStateOf(vm.pinLockoutRemainingSeconds()) }
+    LaunchedEffect(showSetPin, lockoutSec) {
+      while (lockoutSec > 0L) {
+        kotlinx.coroutines.delay(1000L)
+        lockoutSec = vm.pinLockoutRemainingSeconds()
+      }
+    }
     AlertDialog(
       onDismissRequest = { showSetPin = false },
       title = { Text(strings.setPin) },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-          OutlinedTextField(value = pin1, onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) pin1 = it }, label = { Text("Enter 4-6 digit PIN") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), visualTransformation = PasswordVisualTransformation(), singleLine = true)
-          OutlinedTextField(value = pin2, onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) pin2 = it }, label = { Text("Confirm PIN") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), visualTransformation = PasswordVisualTransformation(), singleLine = true)
-          if (err != null) Text(err!!, color = FinanceTheme.colors.expense, style = MaterialTheme.typography.labelSmall)
+        Column(
+          modifier = Modifier.verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          if (requiresCurrent) {
+            OutlinedTextField(
+              value = currentPin,
+              onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) { currentPin = it; err = null } },
+              enabled = lockoutSec <= 0L,
+              label = { Text(if (state.isBn) "বর্তমান পিন" else "Current PIN") },
+              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+              visualTransformation = PasswordVisualTransformation(),
+              singleLine = true,
+            )
+          }
+          OutlinedTextField(
+            value = pin1,
+            onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) { pin1 = it; err = null } },
+            enabled = !requiresCurrent || lockoutSec <= 0L,
+            label = { Text(if (state.isBn) "নতুন ৪–৬ সংখ্যার পিন" else "Enter 4-6 digit PIN") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+            visualTransformation = PasswordVisualTransformation(),
+            singleLine = true,
+          )
+          OutlinedTextField(
+            value = pin2,
+            onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) { pin2 = it; err = null } },
+            enabled = !requiresCurrent || lockoutSec <= 0L,
+            label = { Text(if (state.isBn) "পিন নিশ্চিত করুন" else "Confirm PIN") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+            visualTransformation = PasswordVisualTransformation(),
+            singleLine = true,
+          )
+          if (requiresCurrent && lockoutSec > 0L) {
+            Text(
+              if (state.isBn) "অনেকবার ভুল চেষ্টা। $lockoutSec সেকেন্ড পরে আবার চেষ্টা করুন।"
+              else "Too many failed attempts. Try again in ${lockoutSec}s.",
+              color = FinanceTheme.colors.expense,
+              style = MaterialTheme.typography.labelSmall,
+            )
+          } else if (err != null) {
+            Text(err!!, color = FinanceTheme.colors.expense, style = MaterialTheme.typography.labelSmall)
+          }
         }
       },
       confirmButton = {
-        TextButton(onClick = {
-          if (pin1.length < 4) err = "PIN must be at least 4 digits."
-          else if (pin1 != pin2) err = "PINs do not match."
-          else { vm.setPin(pin1); showSetPin = false }
-        }) { Text(strings.save) }
+        TextButton(
+          enabled = !requiresCurrent || lockoutSec <= 0L,
+          onClick = {
+            if (requiresCurrent && !vm.verifyCurrentPin(currentPin)) {
+              lockoutSec = vm.pinLockoutRemainingSeconds()
+              err = if (lockoutSec > 0L) {
+                if (state.isBn) "অনেকবার ভুল চেষ্টা। $lockoutSec সেকেন্ড অপেক্ষা করুন।"
+                else "Too many attempts. Wait ${lockoutSec}s."
+              } else {
+                strings.wrongPin
+              }
+              return@TextButton
+            }
+            if (pin1.length < 4) err = if (state.isBn) "পিন কমপক্ষে ৪ সংখ্যার হতে হবে।" else "PIN must be at least 4 digits."
+            else if (pin1 != pin2) err = if (state.isBn) "পিন দুটি মেলেনি।" else "PINs do not match."
+            else { vm.setPin(pin1); showSetPin = false }
+          },
+        ) { Text(strings.save) }
       },
       dismissButton = { TextButton(onClick = { showSetPin = false }) { Text(strings.cancel) } },
+    )
+  }
+
+  if (showDisablePinConfirm) {
+    var currentPin by remember { mutableStateOf("") }
+    var err by remember { mutableStateOf<String?>(null) }
+    var lockoutSec by remember { mutableLongStateOf(vm.pinLockoutRemainingSeconds()) }
+    LaunchedEffect(showDisablePinConfirm, lockoutSec) {
+      while (lockoutSec > 0L) {
+        kotlinx.coroutines.delay(1000L)
+        lockoutSec = vm.pinLockoutRemainingSeconds()
+      }
+    }
+    AlertDialog(
+      onDismissRequest = { showDisablePinConfirm = false },
+      title = { Text(strings.disablePin) },
+      text = {
+        Column(
+          modifier = Modifier.verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Text(
+            if (state.isBn) "পিন লক বন্ধ করতে আপনার বর্তমান পিন লিখুন।" else "Enter your current PIN to disable app lock.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          OutlinedTextField(
+            value = currentPin,
+            onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) { currentPin = it; err = null } },
+            enabled = lockoutSec <= 0L,
+            label = { Text(if (state.isBn) "বর্তমান পিন" else "Current PIN") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+            visualTransformation = PasswordVisualTransformation(),
+            singleLine = true,
+          )
+          if (lockoutSec > 0L) {
+            Text(
+              if (state.isBn) "অনেকবার ভুল চেষ্টা। $lockoutSec সেকেন্ড পরে আবার চেষ্টা করুন।"
+              else "Too many failed attempts. Try again in ${lockoutSec}s.",
+              color = FinanceTheme.colors.expense,
+              style = MaterialTheme.typography.labelSmall,
+            )
+          } else if (err != null) {
+            Text(err!!, color = FinanceTheme.colors.expense, style = MaterialTheme.typography.labelSmall)
+          }
+        }
+      },
+      confirmButton = {
+        TextButton(
+          enabled = lockoutSec <= 0L,
+          onClick = {
+            if (vm.verifyCurrentPin(currentPin)) {
+              vm.disablePin()
+              showDisablePinConfirm = false
+            } else {
+              lockoutSec = vm.pinLockoutRemainingSeconds()
+              err = if (lockoutSec > 0L) {
+                if (state.isBn) "অনেকবার ভুল চেষ্টা। $lockoutSec সেকেন্ড অপেক্ষা করুন।"
+                else "Too many attempts. Wait ${lockoutSec}s."
+              } else {
+                strings.wrongPin
+              }
+            }
+          },
+          colors = ButtonDefaults.textButtonColors(contentColor = FinanceTheme.colors.expense),
+        ) { Text(strings.disablePin) }
+      },
+      dismissButton = { TextButton(onClick = { showDisablePinConfirm = false }) { Text(strings.cancel) } },
     )
   }
 }
@@ -568,14 +896,22 @@ fun DiagnosticsScreen(state: MainUiState, onBack: () -> Unit) {
     ) {
       item {
         MiuiCard(modifier = Modifier.fillMaxWidth()) {
-          Text("Database Snapshot", style = MaterialTheme.typography.titleMedium)
+          Text(if (state.isBn) "ডাটাবেস স্ন্যাপশট" else "Database Snapshot", style = MaterialTheme.typography.titleMedium)
           Spacer(Modifier.height(6.dp))
           Text(
-            "Schema v${ExpenseDatabase.SCHEMA_VERSION} • Accounts: ${state.accounts.size} • Categories: ${state.categories.size}\n" +
-              "Active Txs: ${state.transactions.size} • Trash: ${state.deletedTransactions.size} • Ledger: ${state.ledgerEntries.size}\n" +
-              "Budgets: ${state.budgets.size} • Goals: ${state.goals.size} • Debts: ${state.debts.size}\n" +
-              "Recurring: ${state.recurringRules.size} • Events: ${state.financialEvents.size}\n" +
-              "Sync Outbox: ${state.outboxCount} (Cloud Sync Disabled)",
+            if (state.isBn) {
+              "স্কিমা v${ExpenseDatabase.SCHEMA_VERSION} • অ্যাকাউন্ট: ${state.accounts.size} • ক্যাটাগরি: ${state.categories.size}\n" +
+                "সক্রিয় লেনদেন: ${state.transactions.size} • ট্র্যাশ: ${state.deletedTransactions.size} • লেজার: ${state.ledgerEntries.size}\n" +
+                "বাজেট: ${state.budgets.size} • লক্ষ্য: ${state.goals.size} • ঋণ: ${state.debts.size}\n" +
+                "পৌনঃপুনিক: ${state.recurringRules.size} • ইভেন্ট: ${state.financialEvents.size}\n" +
+                "সিঙ্ক আউটবক্স: ${state.outboxCount} (ক্লাউড সিঙ্ক বন্ধ)"
+            } else {
+              "Schema v${ExpenseDatabase.SCHEMA_VERSION} • Accounts: ${state.accounts.size} • Categories: ${state.categories.size}\n" +
+                "Active Txs: ${state.transactions.size} • Trash: ${state.deletedTransactions.size} • Ledger: ${state.ledgerEntries.size}\n" +
+                "Budgets: ${state.budgets.size} • Goals: ${state.goals.size} • Debts: ${state.debts.size}\n" +
+                "Recurring: ${state.recurringRules.size} • Events: ${state.financialEvents.size}\n" +
+                "Sync Outbox: ${state.outboxCount} (Cloud Sync Disabled)"
+            },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -613,6 +949,7 @@ fun AboutScreen(
   val colors = FinanceTheme.colors
   val context = LocalContext.current
   val githubUrl = "https://github.com/tufaful/Expense-Manager"
+  val privacyPolicyUrl = "https://tufaful.github.io/Expense-Manager/privacy-policy.html"
   val receiptItemBn = Icons.Rounded.PhotoLibrary to ("একাধিক রিসিপ্ট ছবি, ভয়েস এন্ট্রি ও ক্যালকুলেটর" to "ক্যামেরা বা গ্যালারি থেকে একাধিক রিসিপ্ট সংযুক্ত, মুছে ফেলা ও জুম করে দেখা, সাথে বাংলা ও ইংরেজি ভয়েস ইনপুট এবং ক্যালকুলেটর।")
   val receiptItemEn = Icons.Rounded.PhotoLibrary to ("Receipt Photos, Voice Entry & Calculator" to "Attach multiple receipt photos, remove or zoom full screen, plus bilingual English & Bengali voice parsing and inline arithmetic keypad.")
   val capabilities = if (isBn) {
@@ -818,7 +1155,86 @@ fun AboutScreen(
             modifier = Modifier.size(18.dp),
           )
         }
+        com.example.ui.components.IosHairlineDivider(insetStart = 64.dp)
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 60.dp)
+            .clickable {
+              val intent = Intent(Intent.ACTION_VIEW, Uri.parse(privacyPolicyUrl))
+              runCatching { context.startActivity(intent) }.onFailure {
+                Toast.makeText(
+                  context,
+                  if (isBn) "ব্রাউজার খোলা যায়নি" else "No browser found to open link",
+                  Toast.LENGTH_SHORT,
+                ).show()
+              }
+            }
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .testTag("about_privacy_policy_row"),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          com.example.ui.components.IosSquircleIcon(
+            icon = Icons.Rounded.VerifiedUser,
+            backgroundColor = MaterialTheme.colorScheme.primaryContainer,
+            iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+            boxSize = 38.dp,
+            iconSize = 20.dp,
+            cornerRadius = 10.dp,
+          )
+          Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+              text = if (isBn) "গোপনীয়তা নীতি (Privacy Policy)" else "Privacy Policy",
+              style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            )
+            Text(
+              text = if (isBn) "১০০% অফলাইন • কোনো তথ্য সংগ্রহ করা হয় না" else "100% offline • No data collected or shared",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.primary,
+            )
+          }
+          Icon(
+            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+            contentDescription = if (isBn) "গোপনীয়তা নীতি খুলুন" else "Open Privacy Policy",
+            tint = colors.chevronTint,
+            modifier = Modifier.size(18.dp),
+          )
+        }
       }
     }
   }
 }
+
+private fun localizedBackupScope(scope: BackupScope, isBn: Boolean): String = if (!isBn) {
+  scope.label
+} else {
+  when (scope) {
+    BackupScope.FULL -> "সম্পূর্ণ + রিসিপ্ট"
+    BackupScope.DATABASE_ONLY -> "শুধু ডাটাবেস"
+    BackupScope.SETTINGS_ONLY -> "শুধু সেটিংস"
+    BackupScope.CATEGORIES_ONLY -> "শুধু ক্যাটাগরি"
+  }
+}
+
+private fun localizedBackupAction(action: String, isBn: Boolean): String = if (!isBn) {
+  action
+} else {
+  when (action.uppercase()) {
+    "BACKUP", "EXPORT" -> "ব্যাকআপ"
+    "RESTORE", "IMPORT" -> "রিস্টোর"
+    else -> action
+  }
+}
+
+private fun localizedBackupStatus(status: String, isBn: Boolean): String = if (!isBn) {
+  status
+} else {
+  when (status.uppercase()) {
+    "SUCCESS", "OK", "COMPLETED" -> "সফল"
+    "FAILED", "ERROR" -> "ব্যর্থ"
+    "PARTIAL" -> "আংশিক"
+    else -> status
+  }
+}
+

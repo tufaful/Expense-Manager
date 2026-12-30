@@ -12,11 +12,14 @@ import android.print.PrintAttributes
 import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.print.PrintManager
+import androidx.core.content.res.ResourcesCompat
+import com.example.R
 import com.example.data.local.AccountEntity
 import com.example.data.local.CategoryEntity
 import com.example.data.local.CurrencyEntity
 import com.example.data.local.TransactionEntity
 import com.example.data.local.TransactionSplitEntity
+import com.example.domain.model.TransactionType
 import com.example.domain.service.CategoryBreakdownItem
 import com.example.domain.service.GroupedReportRow
 import com.example.domain.service.PeriodSummary
@@ -33,6 +36,48 @@ import java.util.zip.ZipOutputStream
 
 class ReportExportHelper(private val context: Context) {
 
+  private fun localizedCategoryName(cat: CategoryEntity?, isBn: Boolean): String {
+    if (cat == null) return ""
+    return if (isBn) cat.nameBn.ifBlank { cat.name } else cat.name
+  }
+
+  private fun localizedTxType(typeName: String, isBn: Boolean): String {
+    if (!isBn) return typeName
+    return runCatching { TransactionType.valueOf(typeName).label(true) }.getOrDefault(typeName)
+  }
+
+  private fun localizedStatus(status: String, isBn: Boolean): String {
+    if (!isBn) return status
+    return when {
+      status.equals("Cleared", ignoreCase = true) -> "সম্পন্ন"
+      status.equals("Reconciled", ignoreCase = true) -> "মিলানো"
+      status.equals("Pending", ignoreCase = true) -> "মুলতুবি"
+      else -> status
+    }
+  }
+
+  private fun formatDigits(text: String, useBnDigits: Boolean): String {
+    return if (useBnDigits) MoneyMath.toBengaliDigits(text) else text
+  }
+
+  private fun formatMoney(
+    amountMinor: Long,
+    currency: CurrencyEntity,
+    showSign: Boolean = false,
+    useBnDigits: Boolean = false,
+  ): String {
+    return MoneyMath.format(
+      amountMinor = amountMinor,
+      symbol = currency.symbol,
+      decimalPlaces = currency.decimalPlaces,
+      symbolBefore = currency.symbolBefore,
+      thousandSeparator = currency.thousandSeparator,
+      decimalSeparator = currency.decimalSeparator,
+      showSign = showSign,
+      useBengaliDigits = useBnDigits,
+    )
+  }
+
   fun generatePdfReport(
     title: String,
     periodLabel: String,
@@ -46,6 +91,8 @@ class ReportExportHelper(private val context: Context) {
     groupedRows: List<GroupedReportRow> = emptyList(),
     groupByLabel: String = "Category",
     splitsByTxId: Map<String, List<TransactionSplitEntity>> = emptyMap(),
+    isBn: Boolean = false,
+    useBnDigits: Boolean = false,
   ): File {
     val doc = PdfDocument()
     val pageW = 595
@@ -56,7 +103,49 @@ class ReportExportHelper(private val context: Context) {
     var page = doc.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, pageNum).create())
     var canvas = page.canvas
     val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    val customTypeface = runCatching {
+      ResourcesCompat.getFont(context, if (isBn) R.font.noto_sans_bengali else R.font.plus_jakarta_sans)
+    }.getOrNull()
+    if (customTypeface != null) {
+      paint.typeface = customTypeface
+    }
     var y = 44f
+
+    fun fitText(text: String, maxWidthPx: Float, fallbackMaxChars: Int): String {
+      if (text.isEmpty()) return ""
+      val probeWidth = runCatching { paint.measureText("M") }.getOrDefault(0f)
+      if (probeWidth <= 0f) {
+        return if (text.length <= fallbackMaxChars) text else text.take((fallbackMaxChars - 1).coerceAtLeast(1)) + "…"
+      }
+      val measured = paint.breakText(text, true, maxWidthPx, null)
+      return if (measured >= text.length) {
+        text
+      } else {
+        val cut = (measured - 1).coerceAtLeast(1)
+        text.take(cut) + "…"
+      }
+    }
+
+    fun wrapTextByWidth(text: String, maxWidthPx: Float, fallbackCharsPerLine: Int): List<String> {
+      val probeWidth = runCatching { paint.measureText("M") }.getOrDefault(0f)
+      if (probeWidth <= 0f) return wrapText(text, fallbackCharsPerLine)
+      if (paint.breakText(text, true, maxWidthPx, null) >= text.length) return listOf(text)
+      val lines = mutableListOf<String>()
+      var remaining = text
+      while (remaining.isNotEmpty()) {
+        val fitCount = paint.breakText(remaining, true, maxWidthPx, null).coerceAtLeast(1)
+        if (fitCount >= remaining.length) {
+          lines.add(remaining)
+          break
+        }
+        val slice = remaining.substring(0, fitCount)
+        val lastSpace = slice.lastIndexOf(' ')
+        val breakAt = if (lastSpace > 0) lastSpace else fitCount
+        lines.add(remaining.substring(0, breakAt).trimEnd())
+        remaining = remaining.substring(breakAt).trimStart()
+      }
+      return lines
+    }
 
     fun drawFooter() {
       val prevColor = paint.color
@@ -65,7 +154,12 @@ class ReportExportHelper(private val context: Context) {
       paint.color = Color.rgb(142, 142, 147)
       paint.textSize = 8.5f
       paint.isFakeBoldText = false
-      canvas.drawText("Page $pageNum  •  $title", margin, pageH - 18f, paint)
+      val footerText = if (isBn) {
+        "পৃষ্ঠা ${formatDigits(pageNum.toString(), useBnDigits)}  •  $title"
+      } else {
+        "Page ${formatDigits(pageNum.toString(), useBnDigits)}  •  $title"
+      }
+      canvas.drawText(footerText, margin, pageH - 18f, paint)
       paint.color = prevColor
       paint.textSize = prevSize
       paint.isFakeBoldText = prevBold
@@ -90,11 +184,11 @@ class ReportExportHelper(private val context: Context) {
       paint.color = Color.rgb(28, 28, 30)
       paint.textSize = 8.8f
       paint.isFakeBoldText = true
-      canvas.drawText("Date & Time", margin + 4f, y, paint)
-      canvas.drawText("Type / Status", 118f, y, paint)
-      canvas.drawText("Category & Description", 204f, y, paint)
-      canvas.drawText("Account", 376f, y, paint)
-      canvas.drawText("Amount", 472f, y, paint)
+      canvas.drawText(if (isBn) "তারিখ ও সময়" else "Date & Time", margin + 4f, y, paint)
+      canvas.drawText(if (isBn) "ধরন / অবস্থা" else "Type / Status", 118f, y, paint)
+      canvas.drawText(if (isBn) "ক্যাটাগরি ও বিবরণ" else "Category & Description", 204f, y, paint)
+      canvas.drawText(if (isBn) "অ্যাকাউন্ট" else "Account", 376f, y, paint)
+      canvas.drawText(if (isBn) "পরিমাণ" else "Amount", 472f, y, paint)
       y += 16f
       paint.isFakeBoldText = false
       paint.textSize = 8.8f
@@ -102,42 +196,55 @@ class ReportExportHelper(private val context: Context) {
 
     // Header Title & Period
     paint.color = Color.rgb(0, 122, 255)
-    paint.textSize = 19f
+    paint.textSize = 18.5f
     paint.isFakeBoldText = true
-    canvas.drawText(title, margin, y, paint)
+    canvas.drawText(fitText(title, pageW - 2 * margin, 60), margin, y, paint)
     y += 18f
 
     paint.color = Color.rgb(99, 99, 102)
-    paint.textSize = 10f
+    paint.textSize = 9.8f
     paint.isFakeBoldText = false
-    canvas.drawText("Period / Filters: ${periodLabel.take(86)}", margin, y, paint)
+    val periodLine = if (isBn) "সময়কাল / ফিল্টার: $periodLabel" else "Period / Filters: $periodLabel"
+    canvas.drawText(fitText(periodLine, pageW - 2 * margin, 90), margin, y, paint)
     y += 13f
-    canvas.drawText(
-      "Currency: ${baseCurrency.code} (${baseCurrency.symbol})   |   Transactions: ${transactions.size}   |   Generated: ${DateUtils.formatIso(System.currentTimeMillis())}",
-      margin,
-      y,
-      paint,
-    )
+    val nowMs = System.currentTimeMillis()
+    val genStamp = if (isBn) {
+      "${DateUtils.formatShortDate(nowMs, true)} ${DateUtils.formatTime(nowMs, true)}"
+    } else {
+      DateUtils.formatIso(nowMs)
+    }
+    val metaLine = if (isBn) {
+      "মুদ্রা: ${baseCurrency.code} (${baseCurrency.symbol})   |   লেনদেন: ${formatDigits(transactions.size.toString(), useBnDigits)}   |   তৈরি: $genStamp"
+    } else {
+      "Currency: ${baseCurrency.code} (${baseCurrency.symbol})   |   Transactions: ${formatDigits(transactions.size.toString(), useBnDigits)}   |   Generated: $genStamp"
+    }
+    canvas.drawText(fitText(metaLine, pageW - 2 * margin, 110), margin, y, paint)
     y += 22f
 
     // 1. Summary KPI Card
     paint.color = Color.rgb(242, 242, 247)
     canvas.drawRoundRect(margin, y - 12f, pageW - margin, y + 50f, 10f, 10f, paint)
     paint.color = Color.rgb(28, 28, 30)
-    paint.textSize = 11f
+    paint.textSize = 10.6f
     paint.isFakeBoldText = true
-    val incStr = MoneyMath.format(summary.incomeBaseMinor, baseCurrency.symbol, baseCurrency.decimalPlaces)
-    val expStr = MoneyMath.format(summary.netExpenseBaseMinor, baseCurrency.symbol, baseCurrency.decimalPlaces)
-    val netStr = MoneyMath.format(summary.netCashFlowBaseMinor, baseCurrency.symbol, baseCurrency.decimalPlaces, showSign = true)
-    canvas.drawText("Income: $incStr", margin + 12f, y + 6f, paint)
-    canvas.drawText("Expense: $expStr", 214f, y + 6f, paint)
-    canvas.drawText("Net Flow: $netStr", 386f, y + 6f, paint)
+    val incStr = formatMoney(summary.incomeBaseMinor, baseCurrency, useBnDigits = useBnDigits)
+    val expStr = formatMoney(summary.netExpenseBaseMinor, baseCurrency, useBnDigits = useBnDigits)
+    val netStr = formatMoney(summary.netCashFlowBaseMinor, baseCurrency, showSign = true, useBnDigits = useBnDigits)
+    canvas.drawText(fitText(if (isBn) "আয়: $incStr" else "Income: $incStr", 164f, 28), margin + 12f, y + 6f, paint)
+    canvas.drawText(fitText(if (isBn) "ব্যয়: $expStr" else "Expense: $expStr", 164f, 28), 214f, y + 6f, paint)
+    canvas.drawText(fitText(if (isBn) "নিট প্রবাহ: $netStr" else "Net Flow: $netStr", 164f, 28), 386f, y + 6f, paint)
     paint.isFakeBoldText = false
-    paint.textSize = 10f
+    paint.textSize = 9.5f
     paint.color = Color.rgb(72, 72, 74)
-    val avgStr = MoneyMath.format(summary.avgDailyExpenseBaseMinor, baseCurrency.symbol, baseCurrency.decimalPlaces)
-    val refStr = MoneyMath.format(summary.refundBaseMinor, baseCurrency.symbol, baseCurrency.decimalPlaces)
-    canvas.drawText("Savings Rate: ${summary.savingsRatePercent}%   |   Avg Daily Spend: $avgStr   |   Refunds: $refStr", margin + 12f, y + 30f, paint)
+    val avgStr = formatMoney(summary.avgDailyExpenseBaseMinor, baseCurrency, useBnDigits = useBnDigits)
+    val refStr = formatMoney(summary.refundBaseMinor, baseCurrency, useBnDigits = useBnDigits)
+    val savRate = formatDigits("${summary.savingsRatePercent}%", useBnDigits)
+    val kpiSub = if (isBn) {
+      "সঞ্চয়ের হার: $savRate   |   দৈনিক গড় ব্যয়: $avgStr   |   ফেরত: $refStr"
+    } else {
+      "Savings Rate: $savRate   |   Avg Daily Spend: $avgStr   |   Refunds: $refStr"
+    }
+    canvas.drawText(fitText(kpiSub, pageW - 2 * margin - 24f, 100), margin + 12f, y + 30f, paint)
     y += 68f
 
     // 2. Grouped Breakdown Section (uses active groupBy rows when supplied, falls back to category breakdown)
@@ -145,7 +252,7 @@ class ReportExportHelper(private val context: Context) {
       breakdown.map { b ->
         GroupedReportRow(
           key = b.categoryId,
-          label = "${b.name} (${(b.percent * 100).toInt()}%)",
+          label = "${b.name} (${formatDigits("${(b.percent * 100).toInt()}%", useBnDigits)})",
           incomeBaseMinor = 0L,
           expenseBaseMinor = b.amountMinor,
           netBaseMinor = -b.amountMinor,
@@ -157,35 +264,40 @@ class ReportExportHelper(private val context: Context) {
     if (effectiveGroups.isNotEmpty()) {
       ensureSpace(44f)
       paint.color = Color.rgb(28, 28, 30)
-      paint.textSize = 12.5f
+      paint.textSize = 12f
       paint.isFakeBoldText = true
-      canvas.drawText("Grouped Breakdown ($groupByLabel • ${effectiveGroups.size})", margin, y, paint)
+      val grpHeader = if (isBn) {
+        "শ্রেণিবদ্ধ বিবরণ ($groupByLabel • ${formatDigits(effectiveGroups.size.toString(), useBnDigits)})"
+      } else {
+        "Grouped Breakdown ($groupByLabel • ${formatDigits(effectiveGroups.size.toString(), useBnDigits)})"
+      }
+      canvas.drawText(fitText(grpHeader, pageW - 2 * margin, 80), margin, y, paint)
       y += 16f
 
       paint.color = Color.rgb(242, 242, 247)
       canvas.drawRect(margin, y - 10f, pageW - margin, y + 5f, paint)
       paint.color = Color.rgb(58, 58, 60)
       paint.textSize = 9f
-      canvas.drawText("Group", margin + 4f, y, paint)
-      canvas.drawText("Count", 232f, y, paint)
-      canvas.drawText("Income", 290f, y, paint)
-      canvas.drawText("Expense", 384f, y, paint)
-      canvas.drawText("Net", 476f, y, paint)
+      canvas.drawText(if (isBn) "গ্রুপ" else "Group", margin + 4f, y, paint)
+      canvas.drawText(if (isBn) "সংখ্যা" else "Count", 232f, y, paint)
+      canvas.drawText(if (isBn) "আয়" else "Income", 290f, y, paint)
+      canvas.drawText(if (isBn) "ব্যয়" else "Expense", 384f, y, paint)
+      canvas.drawText(if (isBn) "নিট" else "Net", 476f, y, paint)
       y += 15f
       paint.isFakeBoldText = false
 
       for (row in effectiveGroups) {
         ensureSpace(16f)
         paint.color = Color.rgb(28, 28, 30)
-        paint.textSize = 9.5f
-        val incTxt = if (row.incomeBaseMinor != 0L) MoneyMath.format(row.incomeBaseMinor, baseCurrency.symbol, baseCurrency.decimalPlaces) else "—"
-        val expTxt = if (row.expenseBaseMinor != 0L) MoneyMath.format(row.expenseBaseMinor, baseCurrency.symbol, baseCurrency.decimalPlaces) else "—"
-        val netTxt = MoneyMath.format(row.netBaseMinor, baseCurrency.symbol, baseCurrency.decimalPlaces, showSign = true)
-        canvas.drawText(row.label.take(30), margin + 4f, y, paint)
-        canvas.drawText(if (row.count > 0) "${row.count}" else "—", 236f, y, paint)
-        canvas.drawText(incTxt.take(15), 290f, y, paint)
-        canvas.drawText(expTxt.take(15), 384f, y, paint)
-        canvas.drawText(netTxt.take(16), 476f, y, paint)
+        paint.textSize = 9.2f
+        val incTxt = if (row.incomeBaseMinor != 0L) formatMoney(row.incomeBaseMinor, baseCurrency, useBnDigits = useBnDigits) else "—"
+        val expTxt = if (row.expenseBaseMinor != 0L) formatMoney(row.expenseBaseMinor, baseCurrency, useBnDigits = useBnDigits) else "—"
+        val netTxt = formatMoney(row.netBaseMinor, baseCurrency, showSign = true, useBnDigits = useBnDigits)
+        canvas.drawText(fitText(row.label, 190f, 30), margin + 4f, y, paint)
+        canvas.drawText(if (row.count > 0) formatDigits("${row.count}", useBnDigits) else "—", 236f, y, paint)
+        canvas.drawText(fitText(incTxt, 90f, 15), 290f, y, paint)
+        canvas.drawText(fitText(expTxt, 88f, 15), 384f, y, paint)
+        canvas.drawText(fitText(netTxt, 84f, 16), 476f, y, paint)
         y += 14f
       }
       y += 14f
@@ -194,34 +306,49 @@ class ReportExportHelper(private val context: Context) {
     // 3. Complete Filtered Transactions Section (NO 200-row cap)
     ensureSpace(56f)
     paint.color = Color.rgb(28, 28, 30)
-    paint.textSize = 12.5f
+    paint.textSize = 12f
     paint.isFakeBoldText = true
-    canvas.drawText("Transactions (${transactions.size})", margin, y, paint)
+    val txSectionTitle = if (isBn) {
+      "লেনদেনসমূহ (${formatDigits(transactions.size.toString(), useBnDigits)})"
+    } else {
+      "Transactions (${formatDigits(transactions.size.toString(), useBnDigits)})"
+    }
+    canvas.drawText(txSectionTitle, margin, y, paint)
     y += 16f
 
     if (transactions.isEmpty()) {
       paint.textSize = 10f
       paint.isFakeBoldText = false
       paint.color = Color.rgb(142, 142, 147)
-      canvas.drawText("No transactions matched the active filter criteria.", margin + 4f, y, paint)
+      canvas.drawText(
+        if (isBn) "ফিল্টারের সাথে কোনো লেনদেন মেলেনি।" else "No transactions matched the active filter criteria.",
+        margin + 4f,
+        y,
+        paint,
+      )
     } else {
       drawTxHeader()
       val dateTimeFmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
       transactions.forEachIndexed { idx, tx ->
         val cur = currencies[tx.currencyId] ?: baseCurrency
-        val amt = MoneyMath.format(tx.amountMinor, cur.symbol, cur.decimalPlaces)
-        val cat = tx.categoryId?.let { categories[it]?.name } ?: ""
-        val sub = tx.subcategoryId?.let { categories[it]?.name }
+        val amt = formatMoney(tx.amountMinor, cur, useBnDigits = useBnDigits)
+        val cat = localizedCategoryName(tx.categoryId?.let { categories[it] }, isBn)
+        val sub = tx.subcategoryId?.let { localizedCategoryName(categories[it], isBn) }?.takeIf { it.isNotBlank() }
+        val localizedType = localizedTxType(tx.transactionType, isBn)
         val catCombined = when {
           cat.isNotBlank() && sub != null -> "$cat › $sub"
           cat.isNotBlank() -> cat
-          else -> tx.transactionType
+          else -> localizedType
         }
         val acc = accounts[tx.accountId]?.name ?: ""
         val dest = tx.destinationAccountId?.let { accounts[it]?.name }
         val accDisplay = if (dest != null) "$acc → $dest" else acc
-        val dateStr = dateTimeFmt.format(Date(tx.transactionDate))
-        val typeStatus = "${tx.transactionType} • ${tx.status}"
+        val dateStr = if (isBn) {
+          "${DateUtils.formatShortDate(tx.transactionDate, true)} ${DateUtils.formatTime(tx.transactionDate, true)}"
+        } else {
+          dateTimeFmt.format(Date(tx.transactionDate))
+        }
+        val typeStatus = "$localizedType • ${localizedStatus(tx.status, isBn)}"
         val primarySummary = listOfNotNull(
           catCombined.takeIf { it.isNotBlank() },
           tx.description.takeIf { it.isNotBlank() },
@@ -229,32 +356,34 @@ class ReportExportHelper(private val context: Context) {
 
         // Build complete secondary detail parts so NO transaction field is hidden
         val detailParts = mutableListOf<String>()
-        if (tx.counterparty.isNotBlank()) detailParts.add("Party: ${tx.counterparty}")
-        if (tx.paymentMethod.isNotBlank()) detailParts.add("Method: ${tx.paymentMethod}")
-        if (tx.reference.isNotBlank()) detailParts.add("Ref: ${tx.reference}")
-        if (tx.taxMinor > 0L) detailParts.add("Tax: ${MoneyMath.format(tx.taxMinor, cur.symbol, cur.decimalPlaces)}")
-        if (tx.feeMinor > 0L) detailParts.add("Fee: ${MoneyMath.format(tx.feeMinor, cur.symbol, cur.decimalPlaces)}")
+        if (tx.counterparty.isNotBlank()) detailParts.add((if (isBn) "পক্ষ: " else "Party: ") + tx.counterparty)
+        if (tx.paymentMethod.isNotBlank()) detailParts.add((if (isBn) "মাধ্যম: " else "Method: ") + tx.paymentMethod)
+        if (tx.reference.isNotBlank()) detailParts.add((if (isBn) "রেফ: " else "Ref: ") + tx.reference)
+        if (tx.taxMinor > 0L) detailParts.add((if (isBn) "কর: " else "Tax: ") + formatMoney(tx.taxMinor, cur, useBnDigits = useBnDigits))
+        if (tx.feeMinor > 0L) detailParts.add((if (isBn) "ফি: " else "Fee: ") + formatMoney(tx.feeMinor, cur, useBnDigits = useBnDigits))
         if (tx.currencyId != baseCurrency.id) {
-          val baseFmt = MoneyMath.format(tx.baseAmountMinor, baseCurrency.symbol, baseCurrency.decimalPlaces)
-          detailParts.add("Rate ${tx.exchangeRate} = $baseFmt")
+          val baseFmt = formatMoney(tx.baseAmountMinor, baseCurrency, useBnDigits = useBnDigits)
+          val rateTxt = formatDigits(tx.exchangeRate, useBnDigits)
+          detailParts.add(if (isBn) "হার $rateTxt = $baseFmt" else "Rate $rateTxt = $baseFmt")
         }
         if (tx.destinationAmountMinor != null && tx.destinationAccountId != null) {
           val destCur = accounts[tx.destinationAccountId]?.let { currencies[it.currencyId] } ?: baseCurrency
-          detailParts.add("Recv: ${MoneyMath.format(tx.destinationAmountMinor, destCur.symbol, destCur.decimalPlaces)}")
+          detailParts.add((if (isBn) "প্রাপ্ত: " else "Recv: ") + formatMoney(tx.destinationAmountMinor, destCur, useBnDigits = useBnDigits))
         }
         if (tx.quantity.isNotBlank() && (tx.quantity != "1" || tx.unit != "PCS")) {
-          detailParts.add("Qty: ${tx.quantity} ${tx.unit}".trim())
+          detailParts.add(((if (isBn) "পরিমাণ: " else "Qty: ") + "${formatDigits(tx.quantity, useBnDigits)} ${tx.unit}").trim())
         }
-        if (tx.tags.isNotBlank()) detailParts.add("Tags: ${tx.tags}")
-        if (tx.notes.isNotBlank()) detailParts.add("Note: ${tx.notes}")
+        if (tx.tags.isNotBlank()) detailParts.add((if (isBn) "ট্যাগ: " else "Tags: ") + tx.tags)
+        if (tx.notes.isNotBlank()) detailParts.add((if (isBn) "নোট: " else "Note: ") + tx.notes)
         val txSplits = splitsByTxId[tx.id].orEmpty()
         if (txSplits.isNotEmpty()) {
-          detailParts.add("Splits: ${formatSplitsSummary(txSplits, categories, cur)}")
+          detailParts.add((if (isBn) "বিভাজন: " else "Splits: ") + formatSplitsSummary(txSplits, categories, cur, isBn, useBnDigits))
         }
-        if (tx.isReversed) detailParts.add("[REVERSED]")
+        if (tx.isReversed) detailParts.add(if (isBn) "[বাতিলকৃত]" else "[REVERSED]")
 
+        paint.textSize = 7.6f
         val detailWrapped = if (detailParts.isNotEmpty()) {
-          wrapText(detailParts.joinToString("  |  "), 98)
+          wrapTextByWidth(detailParts.joinToString("  |  "), pageW - (2 * margin) - 14f, 98)
         } else {
           emptyList()
         }
@@ -265,7 +394,7 @@ class ReportExportHelper(private val context: Context) {
           paint.color = Color.rgb(28, 28, 30)
           paint.textSize = 11f
           paint.isFakeBoldText = true
-          canvas.drawText("Transactions (continued)", margin, y, paint)
+          canvas.drawText(if (isBn) "লেনদেনসমূহ (চলমান)" else "Transactions (continued)", margin, y, paint)
           y += 16f
           drawTxHeader()
         }
@@ -277,12 +406,12 @@ class ReportExportHelper(private val context: Context) {
         paint.color = if (tx.isReversed) Color.rgb(142, 142, 147) else Color.rgb(28, 28, 30)
         paint.textSize = 8.4f
         paint.isFakeBoldText = false
-        canvas.drawText(dateStr, margin + 4f, y, paint)
-        canvas.drawText(typeStatus.take(16), 118f, y, paint)
-        canvas.drawText(primarySummary.take(32), 204f, y, paint)
-        canvas.drawText(accDisplay.take(18), 376f, y, paint)
+        canvas.drawText(fitText(dateStr, 78f, 18), margin + 4f, y, paint)
+        canvas.drawText(fitText(typeStatus, 82f, 16), 118f, y, paint)
+        canvas.drawText(fitText(primarySummary, 166f, 32), 204f, y, paint)
+        canvas.drawText(fitText(accDisplay, 92f, 18), 376f, y, paint)
         paint.isFakeBoldText = true
-        canvas.drawText(amt.take(16), 472f, y, paint)
+        canvas.drawText(fitText(amt, 86f, 16), 472f, y, paint)
         paint.isFakeBoldText = false
         y += 12f
 
@@ -363,6 +492,8 @@ class ReportExportHelper(private val context: Context) {
     periodLabel: String = "",
     baseCurrency: CurrencyEntity? = null,
     splitsByTxId: Map<String, List<TransactionSplitEntity>> = emptyMap(),
+    isBn: Boolean = false,
+    useBnDigits: Boolean = false,
   ): File {
     val dir = File(context.cacheDir, "exports").apply { mkdirs() }
     val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
@@ -389,27 +520,39 @@ class ReportExportHelper(private val context: Context) {
 
     // Sheet 1: Summary
     val summarySheetXml = buildSheetXml { addRow ->
-      addRow(1, listOf("Metric", "Value", "Currency"), emptySet())
+      addRow(
+        1,
+        if (isBn) listOf("মেট্রিক", "মান", "মুদ্রা") else listOf("Metric", "Value", "Currency"),
+        emptySet(),
+      )
       var r = 2
       if (periodLabel.isNotBlank()) {
-        addRow(r++, listOf("Period / Filter", periodLabel, ""), emptySet())
+        addRow(r++, listOf(if (isBn) "সময়কাল / ফিল্টার" else "Period / Filter", periodLabel, ""), emptySet())
       }
-      addRow(r++, listOf("Matching Transactions", transactions.size.toString(), ""), setOf(1))
-      addRow(r++, listOf("Group By", groupByLabel, ""), emptySet())
+      addRow(r++, listOf(if (isBn) "মিলিত লেনদেন" else "Matching Transactions", transactions.size.toString(), ""), setOf(1))
+      addRow(r++, listOf(if (isBn) "গ্রুপিং" else "Group By", groupByLabel, ""), emptySet())
       if (summary != null) {
-        addRow(r++, listOf("Total Income", minorSignedString(summary.incomeBaseMinor, baseDec), baseCode), setOf(1))
-        addRow(r++, listOf("Net Expense", minorSignedString(summary.netExpenseBaseMinor, baseDec), baseCode), setOf(1))
-        addRow(r++, listOf("Refunds", minorSignedString(summary.refundBaseMinor, baseDec), baseCode), setOf(1))
-        addRow(r++, listOf("Net Cash Flow", minorSignedString(summary.netCashFlowBaseMinor, baseDec), baseCode), setOf(1))
-        addRow(r++, listOf("Avg Daily Spend", minorSignedString(summary.avgDailyExpenseBaseMinor, baseDec), baseCode), setOf(1))
-        addRow(r++, listOf("Savings Rate (%)", "${summary.savingsRatePercent}%", ""), emptySet())
+        addRow(r++, listOf(if (isBn) "মোট আয়" else "Total Income", minorSignedString(summary.incomeBaseMinor, baseDec), baseCode), setOf(1))
+        addRow(r++, listOf(if (isBn) "নিট ব্যয়" else "Net Expense", minorSignedString(summary.netExpenseBaseMinor, baseDec), baseCode), setOf(1))
+        addRow(r++, listOf(if (isBn) "ফেরত" else "Refunds", minorSignedString(summary.refundBaseMinor, baseDec), baseCode), setOf(1))
+        addRow(r++, listOf(if (isBn) "নিট নগদ প্রবাহ" else "Net Cash Flow", minorSignedString(summary.netCashFlowBaseMinor, baseDec), baseCode), setOf(1))
+        addRow(r++, listOf(if (isBn) "দৈনিক গড় ব্যয়" else "Avg Daily Spend", minorSignedString(summary.avgDailyExpenseBaseMinor, baseDec), baseCode), setOf(1))
+        addRow(r++, listOf(if (isBn) "সঞ্চয়ের হার (%)" else "Savings Rate (%)", "${summary.savingsRatePercent}%", ""), emptySet())
       }
-      addRow(r, listOf("Generated At", DateUtils.formatIso(System.currentTimeMillis()), ""), emptySet())
+      addRow(r, listOf(if (isBn) "তৈরির সময়" else "Generated At", DateUtils.formatIso(System.currentTimeMillis()), ""), emptySet())
     }
 
     // Sheet 2: Grouped Breakdown
     val groupedSheetXml = buildSheetXml { addRow ->
-      addRow(1, listOf("Group ($groupByLabel)", "Count", "Income ($baseCode)", "Expense ($baseCode)", "Net ($baseCode)"), emptySet())
+      addRow(
+        1,
+        if (isBn) {
+          listOf("গ্রুপ ($groupByLabel)", "সংখ্যা", "আয় ($baseCode)", "ব্যয় ($baseCode)", "নিট ($baseCode)")
+        } else {
+          listOf("Group ($groupByLabel)", "Count", "Income ($baseCode)", "Expense ($baseCode)", "Net ($baseCode)")
+        },
+        emptySet(),
+      )
       groupedRows.forEachIndexed { idx, row ->
         addRow(
           idx + 2,
@@ -429,12 +572,21 @@ class ReportExportHelper(private val context: Context) {
     val txSheetXml = buildSheetXml { addRow ->
       addRow(
         1,
-        listOf(
-          "Transaction ID", "Date & Time", "Type", "Amount", "Tax", "Fee", "Exchange Rate",
-          "Base Amount ($baseCode)", "Currency", "Account", "Destination Account", "Destination Amount",
-          "Category", "Subcategory", "Payee/Payer", "Payment Method", "Status", "Ref/Cheque",
-          "Qty", "Unit", "Tags", "Description", "Notes", "Splits", "Related Tx ID", "Reversed",
-        ),
+        if (isBn) {
+          listOf(
+            "লেনদেন আইডি", "তারিখ ও সময়", "ধরন", "পরিমাণ", "কর", "ফি", "বিনিময় হার",
+            "মূল মুদ্রার পরিমাণ ($baseCode)", "মুদ্রা", "অ্যাকাউন্ট", "গন্তব্য অ্যাকাউন্ট", "প্রাপ্ত পরিমাণ",
+            "ক্যাটাগরি", "সাবক্যাটাগরি", "প্রাপক/দাতা", "পেমেন্ট মাধ্যম", "অবস্থা", "রেফারেন্স/চেক",
+            "সংখ্যা", "একক", "ট্যাগ", "বিবরণ", "নোট", "বিভাজন", "সম্পর্কিত লেনদেন", "বাতিলকৃত",
+          )
+        } else {
+          listOf(
+            "Transaction ID", "Date & Time", "Type", "Amount", "Tax", "Fee", "Exchange Rate",
+            "Base Amount ($baseCode)", "Currency", "Account", "Destination Account", "Destination Amount",
+            "Category", "Subcategory", "Payee/Payer", "Payment Method", "Status", "Ref/Cheque",
+            "Qty", "Unit", "Tags", "Description", "Notes", "Splits", "Related Tx ID", "Reversed",
+          )
+        },
         emptySet(),
       )
       val numCols = setOf(3, 4, 5, 6, 7, 11)
@@ -444,13 +596,13 @@ class ReportExportHelper(private val context: Context) {
         val destCur = tx.destinationAccountId?.let { accounts[it] }?.let { currencies[it.currencyId] }
         val destDec = destCur?.decimalPlaces ?: baseDec
         val destAmtStr = tx.destinationAmountMinor?.let { minorSignedString(it, destDec) } ?: ""
-        val splitsStr = formatSplitsSummary(splitsByTxId[tx.id].orEmpty(), categories, cur)
+        val splitsStr = formatSplitsSummary(splitsByTxId[tx.id].orEmpty(), categories, cur, isBn, useBnDigits)
         addRow(
           i + 2,
           listOf(
             tx.id,
             DateUtils.formatIso(tx.transactionDate),
-            tx.transactionType,
+            localizedTxType(tx.transactionType, isBn),
             minorSignedString(tx.amountMinor, dec),
             minorSignedString(tx.taxMinor, dec),
             minorSignedString(tx.feeMinor, dec),
@@ -460,11 +612,11 @@ class ReportExportHelper(private val context: Context) {
             accounts[tx.accountId]?.name ?: "",
             tx.destinationAccountId?.let { accounts[it]?.name } ?: "",
             destAmtStr,
-            tx.categoryId?.let { categories[it]?.name } ?: "",
-            tx.subcategoryId?.let { categories[it]?.name } ?: "",
+            localizedCategoryName(tx.categoryId?.let { categories[it] }, isBn),
+            localizedCategoryName(tx.subcategoryId?.let { categories[it] }, isBn),
             tx.counterparty,
             tx.paymentMethod,
-            tx.status,
+            localizedStatus(tx.status, isBn),
             tx.reference,
             tx.quantity,
             tx.unit,
@@ -473,16 +625,19 @@ class ReportExportHelper(private val context: Context) {
             tx.notes,
             splitsStr,
             tx.relatedTransactionId ?: "",
-            tx.isReversed.toString(),
+            if (isBn) (if (tx.isReversed) "হ্যাঁ" else "না") else tx.isReversed.toString(),
           ),
           numCols,
         )
       }
     }
 
+    val s1Name = if (isBn) "সারাংশ" else "Summary"
+    val s2Name = if (isBn) "শ্রেণিবদ্ধ বিবরণ" else "Grouped Breakdown"
+    val s3Name = if (isBn) "লেনদেনসমূহ" else "Transactions"
     val contentTypes = """<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet3.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>"""
     val rootRels = """<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>"""
-    val wbXml = """<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Summary" sheetId="1" r:id="rId1"/><sheet name="Grouped Breakdown" sheetId="2" r:id="rId2"/><sheet name="Transactions" sheetId="3" r:id="rId3"/></sheets></workbook>"""
+    val wbXml = """<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="$s1Name" sheetId="1" r:id="rId1"/><sheet name="$s2Name" sheetId="2" r:id="rId2"/><sheet name="$s3Name" sheetId="3" r:id="rId3"/></sheets></workbook>"""
     val wbRels = """<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet3.xml"/></Relationships>"""
 
     ZipOutputStream(FileOutputStream(file)).use { zip ->
@@ -513,6 +668,8 @@ class ReportExportHelper(private val context: Context) {
     periodLabel: String = "",
     baseCurrency: CurrencyEntity? = null,
     splitsByTxId: Map<String, List<TransactionSplitEntity>> = emptyMap(),
+    isBn: Boolean = false,
+    useBnDigits: Boolean = false,
   ): File {
     fun esc(value: String, allowNumericFormulaStart: Boolean = false): String {
       val neutralized = if (allowNumericFormulaStart) value else sanitizeSpreadsheetCell(value)
@@ -525,25 +682,33 @@ class ReportExportHelper(private val context: Context) {
     val baseDec = resolvedBase?.decimalPlaces ?: 2
     val baseCode = resolvedBase?.code ?: ""
 
-    val sb = StringBuilder()
+    val sb = StringBuilder("\uFEFF")
 
     // Section 1: Summary (included when available)
     if (summary != null) {
-      sb.appendLine("SUMMARY,Value,Currency")
-      if (periodLabel.isNotBlank()) sb.appendLine("Period / Filter,${esc(periodLabel)},")
-      sb.appendLine("Matching Transactions,${transactions.size},")
-      sb.appendLine("Income,${minorSignedString(summary.incomeBaseMinor, baseDec)},$baseCode")
-      sb.appendLine("Net Expense,${minorSignedString(summary.netExpenseBaseMinor, baseDec)},$baseCode")
-      sb.appendLine("Refunds,${minorSignedString(summary.refundBaseMinor, baseDec)},$baseCode")
-      sb.appendLine("Net Cash Flow,${minorSignedString(summary.netCashFlowBaseMinor, baseDec)},$baseCode")
-      sb.appendLine("Avg Daily Spend,${minorSignedString(summary.avgDailyExpenseBaseMinor, baseDec)},$baseCode")
-      sb.appendLine("Savings Rate,${summary.savingsRatePercent}%,")
+      sb.appendLine(if (isBn) "সারাংশ,মান,মুদ্রা" else "SUMMARY,Value,Currency")
+      if (periodLabel.isNotBlank()) {
+        sb.appendLine("${if (isBn) "সময়কাল / ফিল্টার" else "Period / Filter"},${esc(periodLabel)},")
+      }
+      sb.appendLine("${if (isBn) "মিলিত লেনদেন" else "Matching Transactions"},${transactions.size},")
+      sb.appendLine("${if (isBn) "আয়" else "Income"},${minorSignedString(summary.incomeBaseMinor, baseDec)},$baseCode")
+      sb.appendLine("${if (isBn) "নিট ব্যয়" else "Net Expense"},${minorSignedString(summary.netExpenseBaseMinor, baseDec)},$baseCode")
+      sb.appendLine("${if (isBn) "ফেরত" else "Refunds"},${minorSignedString(summary.refundBaseMinor, baseDec)},$baseCode")
+      sb.appendLine("${if (isBn) "নিট নগদ প্রবাহ" else "Net Cash Flow"},${minorSignedString(summary.netCashFlowBaseMinor, baseDec)},$baseCode")
+      sb.appendLine("${if (isBn) "দৈনিক গড় ব্যয়" else "Avg Daily Spend"},${minorSignedString(summary.avgDailyExpenseBaseMinor, baseDec)},$baseCode")
+      sb.appendLine("${if (isBn) "সঞ্চয়ের হার" else "Savings Rate"},${summary.savingsRatePercent}%,")
       sb.appendLine()
     }
 
     // Section 2: Grouped Breakdown
     if (groupedRows.isNotEmpty()) {
-      sb.appendLine("GROUPED BREAKDOWN (${esc(groupByLabel)}),Count,Income ($baseCode),Expense ($baseCode),Net ($baseCode)")
+      sb.appendLine(
+        if (isBn) {
+          "শ্রেণিবদ্ধ বিবরণ (${esc(groupByLabel)}),সংখ্যা,আয় ($baseCode),ব্যয় ($baseCode),নিট ($baseCode)"
+        } else {
+          "GROUPED BREAKDOWN (${esc(groupByLabel)}),Count,Income ($baseCode),Expense ($baseCode),Net ($baseCode)"
+        }
+      )
       for (row in groupedRows) {
         sb.appendLine(
           listOf(
@@ -559,18 +724,24 @@ class ReportExportHelper(private val context: Context) {
     }
 
     // Section 3: Complete Transactions (all TransactionEntity fields + split breakdown)
-    sb.appendLine("Date,Type,Amount,Tax,Currency,Account,Fee,ExchangeRate,BaseAmount,DestinationAccount,DestinationAmount,Category,Subcategory,Payee/Payer,PaymentMethod,Status,Reference,Quantity,Unit,Tags,Description,Notes,Splits,RelatedTransactionId,Reversed,TransactionId")
+    sb.appendLine(
+      if (isBn) {
+        "তারিখ,ধরন,পরিমাণ,কর,মুদ্রা,অ্যাকাউন্ট,ফি,বিনিময় হার,মূল মুদ্রার পরিমাণ,গন্তব্য অ্যাকাউন্ট,প্রাপ্ত পরিমাণ,ক্যাটাগরি,সাবক্যাটাগরি,প্রাপক/দাতা,পেমেন্ট মাধ্যম,অবস্থা,রেফারেন্স,সংখ্যা,একক,ট্যাগ,বিবরণ,নোট,বিভাজন,সম্পর্কিত লেনদেন আইডি,বাতিলকৃত,লেনদেন আইডি"
+      } else {
+        "Date,Type,Amount,Tax,Currency,Account,Fee,ExchangeRate,BaseAmount,DestinationAccount,DestinationAmount,Category,Subcategory,Payee/Payer,PaymentMethod,Status,Reference,Quantity,Unit,Tags,Description,Notes,Splits,RelatedTransactionId,Reversed,TransactionId"
+      }
+    )
     for (tx in transactions) {
       val cur = currencies[tx.currencyId]
       val dec = cur?.decimalPlaces ?: 2
       val destCur = tx.destinationAccountId?.let { accounts[it] }?.let { currencies[it.currencyId] }
       val destDec = destCur?.decimalPlaces ?: baseDec
       val destAmtStr = tx.destinationAmountMinor?.let { minorSignedString(it, destDec) } ?: ""
-      val splitsStr = formatSplitsSummary(splitsByTxId[tx.id].orEmpty(), categories, cur)
+      val splitsStr = formatSplitsSummary(splitsByTxId[tx.id].orEmpty(), categories, cur, isBn, useBnDigits)
       sb.appendLine(
         listOf(
           DateUtils.formatIso(tx.transactionDate) to false,
-          tx.transactionType to false,
+          localizedTxType(tx.transactionType, isBn) to false,
           minorSignedString(tx.amountMinor, dec) to true,
           minorSignedString(tx.taxMinor, dec) to true,
           (cur?.code ?: "") to false,
@@ -580,11 +751,11 @@ class ReportExportHelper(private val context: Context) {
           minorSignedString(tx.baseAmountMinor, baseDec) to true,
           (tx.destinationAccountId?.let { accounts[it]?.name } ?: "") to false,
           destAmtStr to destAmtStr.isNotEmpty(),
-          (tx.categoryId?.let { categories[it]?.name } ?: "") to false,
-          (tx.subcategoryId?.let { categories[it]?.name } ?: "") to false,
+          localizedCategoryName(tx.categoryId?.let { categories[it] }, isBn) to false,
+          localizedCategoryName(tx.subcategoryId?.let { categories[it] }, isBn) to false,
           tx.counterparty to false,
           tx.paymentMethod to false,
-          tx.status to false,
+          localizedStatus(tx.status, isBn) to false,
           tx.reference to false,
           tx.quantity to false,
           tx.unit to false,
@@ -593,7 +764,7 @@ class ReportExportHelper(private val context: Context) {
           tx.notes to false,
           splitsStr to false,
           (tx.relatedTransactionId ?: "") to false,
-          tx.isReversed.toString() to false,
+          (if (isBn) (if (tx.isReversed) "হ্যাঁ" else "না") else tx.isReversed.toString()) to false,
           tx.id to false,
         ).joinToString(",") { (v, isNum) -> esc(v, isNum) }
       )
@@ -610,16 +781,29 @@ class ReportExportHelper(private val context: Context) {
     splits: List<TransactionSplitEntity>,
     categories: Map<String, CategoryEntity>,
     currency: CurrencyEntity?,
+    isBn: Boolean = false,
+    useBnDigits: Boolean = false,
   ): String {
     if (splits.isEmpty()) return ""
     val dec = currency?.decimalPlaces ?: 2
     val sym = currency?.symbol ?: ""
+    val symBefore = currency?.symbolBefore ?: true
+    val thouSep = currency?.thousandSeparator ?: ","
+    val decSep = currency?.decimalSeparator ?: "."
     return splits.joinToString(" | ") { sp ->
-      val pName = sp.categoryId?.let { categories[it]?.name }.orEmpty()
-      val sName = sp.subcategoryId?.let { categories[it]?.name }.orEmpty()
+      val pName = localizedCategoryName(sp.categoryId?.let { categories[it] }, isBn)
+      val sName = localizedCategoryName(sp.subcategoryId?.let { categories[it] }, isBn)
       val label = listOfNotNull(pName.takeIf { it.isNotBlank() }, sName.takeIf { it.isNotBlank() }).joinToString(" › ")
-        .ifBlank { "Split" }
-      val amt = MoneyMath.format(sp.amountMinor, sym, dec)
+        .ifBlank { if (isBn) "বিভাজন" else "Split" }
+      val amt = MoneyMath.format(
+        amountMinor = sp.amountMinor,
+        symbol = sym,
+        decimalPlaces = dec,
+        symbolBefore = symBefore,
+        thousandSeparator = thouSep,
+        decimalSeparator = decSep,
+        useBengaliDigits = useBnDigits,
+      )
       val noteSuffix = sp.note.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
       "$label: $amt$noteSuffix"
     }

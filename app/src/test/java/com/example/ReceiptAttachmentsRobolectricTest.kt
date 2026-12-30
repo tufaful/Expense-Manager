@@ -32,7 +32,7 @@ class ReceiptAttachmentsRobolectricTest {
   private val cash = AccountEntity(id = "acc_cash", name = "Cash", accountType = "CASH", currencyId = "curr_bdt")
 
   @Before
-  fun setup() = runBlocking {
+  fun setup(): Unit = runBlocking {
     val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
     receiptsDir = File(ctx.filesDir, "receipts").apply { mkdirs() }
     db = Room.inMemoryDatabaseBuilder(ctx, ExpenseDatabase::class.java)
@@ -42,7 +42,7 @@ class ReceiptAttachmentsRobolectricTest {
     db.categoryDao().upsertAll(DefaultSeeder.defaultCategories)
     db.settingsDao().upsert(AppSettingsEntity(onboardingDone = true, baseCurrencyId = bdt.id))
     repo = ExpenseRepository(db)
-    repo.saveAccount(cash)
+    repo.saveAccount(cash).getOrThrow()
   }
 
   @After

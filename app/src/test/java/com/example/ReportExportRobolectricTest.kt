@@ -424,4 +424,103 @@ class ReportExportRobolectricTest {
     }
     pdfFile.delete()
   }
+
+  @Test
+  @Config(shadows = [FakePdfDocumentShadow::class])
+  fun bengaliLocalizedExports_translateLabelsCategoriesAndDigitsAcrossPdfCsvXlsx() {
+    val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+    val helper = ReportExportHelper(ctx)
+    val bdt = sampleCurrency()
+    val acc = sampleAccount()
+    val cat = sampleCategory()
+    val sub = CategoryEntity(id = "sub1", parentId = "cat1", name = "Dining", nameBn = "ডাইনিং", type = "EXPENSE")
+    val tx = TransactionEntity(
+      id = "tx_bn_1",
+      transactionType = TransactionType.EXPENSE.name,
+      amountMinor = 25000L,
+      baseAmountMinor = 25000L,
+      currencyId = "c1",
+      accountId = "a1",
+      categoryId = "cat1",
+      subcategoryId = "sub1",
+      status = "Cleared",
+      transactionDate = 1_700_000_000_000L,
+      description = "দুপুরের খাবার",
+    )
+    val summary = PeriodSummary(
+      incomeBaseMinor = 100000L,
+      expenseBaseMinor = 25000L,
+      refundBaseMinor = 0L,
+      netExpenseBaseMinor = 25000L,
+      netCashFlowBaseMinor = 75000L,
+      avgDailyExpenseBaseMinor = 2500L,
+      savingsRatePercent = 75,
+    )
+    val groups = listOf(GroupedReportRow("cat1", "খাবার", 0L, 25000L, -25000L, 1))
+
+    val csv = helper.generateCsvFile(
+      transactions = listOf(tx),
+      accounts = mapOf("a1" to acc),
+      categories = mapOf("cat1" to cat, "sub1" to sub),
+      currencies = mapOf("c1" to bdt),
+      summary = summary,
+      groupedRows = groups,
+      groupByLabel = "ক্যাটাগরি",
+      periodLabel = "এই মাস",
+      baseCurrency = bdt,
+      isBn = true,
+      useBnDigits = true,
+    )
+    val csvText = csv.readText(Charsets.UTF_8)
+    assertTrue(csvText.contains("সারাংশ,মান,মুদ্রা"))
+    assertTrue(csvText.contains("খাবার"))
+    assertTrue(csvText.contains("ডাইনিং"))
+    assertTrue(csvText.contains("সম্পন্ন"))
+    csv.delete()
+
+    val xlsx = helper.generateXlsxWorkbook(
+      transactions = listOf(tx),
+      accounts = mapOf("a1" to acc),
+      categories = mapOf("cat1" to cat, "sub1" to sub),
+      currencies = mapOf("c1" to bdt),
+      summary = summary,
+      groupedRows = groups,
+      groupByLabel = "ক্যাটাগরি",
+      periodLabel = "এই মাস",
+      baseCurrency = bdt,
+      isBn = true,
+      useBnDigits = true,
+    )
+    ZipFile(xlsx).use { zip ->
+      val wbXml = zip.getInputStream(zip.getEntry("xl/workbook.xml")).bufferedReader().readText()
+      val sheet3 = zip.getInputStream(zip.getEntry("xl/worksheets/sheet3.xml")).bufferedReader().readText()
+      assertTrue(wbXml.contains("সারাংশ"))
+      assertTrue(sheet3.contains("ব্যয়"))
+      assertTrue(sheet3.contains("খাবার"))
+      assertTrue(sheet3.contains("সম্পন্ন"))
+    }
+    xlsx.delete()
+
+    val pdf = helper.generatePdfReport(
+      title = "খরচ ব্যবস্থাপক রিপোর্ট",
+      periodLabel = "এই মাস",
+      baseCurrency = bdt,
+      summary = summary,
+      breakdown = emptyList(),
+      transactions = listOf(tx),
+      accounts = mapOf("a1" to acc),
+      categories = mapOf("cat1" to cat, "sub1" to sub),
+      currencies = mapOf("c1" to bdt),
+      groupedRows = groups,
+      groupByLabel = "ক্যাটাগরি",
+      isBn = true,
+      useBnDigits = true,
+    )
+    val pdfText = pdf.readText(Charsets.UTF_8)
+    assertTrue(pdfText.contains("খরচ ব্যবস্থাপক রিপোর্ট"))
+    assertTrue(pdfText.contains("লেনদেনসমূহ (১)"))
+    assertTrue(pdfText.contains("খাবার › ডাইনিং"))
+    assertTrue(pdfText.contains("পৃষ্ঠা ১"))
+    pdf.delete()
+  }
 }

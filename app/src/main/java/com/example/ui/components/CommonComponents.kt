@@ -583,6 +583,8 @@ fun TransactionRow(
           text = if (masked) "${currency.symbol} •••" else "$signPrefix${formatMoney(tx.amountMinor, currency, masked = false, useBnDigits = useBnDigits)}",
           style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
           color = if (tx.isReversed) MaterialTheme.colorScheme.onSurfaceVariant else accent,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
         )
         if (runningBalanceText != null) {
           Text(

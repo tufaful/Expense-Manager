@@ -135,14 +135,19 @@ data class ReportFilterState(
     } else {
       parts.add(period.label(isBn))
     }
-    if (accountIds.isNotEmpty()) parts.add("Accounts:${accountIds.size}")
-    if (categoryIds.isNotEmpty()) parts.add("Cat:${categoryIds.size}")
-    if (subcategoryIds.isNotEmpty()) parts.add("Sub:${subcategoryIds.size}")
-    if (transactionTypes.isNotEmpty()) parts.add("Type:${transactionTypes.joinToString("/")}")
-    if (counterparties.isNotEmpty()) parts.add("Party:${counterparties.size}")
-    if (paymentMethods.isNotEmpty()) parts.add("Method:${paymentMethods.size}")
-    if (statuses.isNotEmpty()) parts.add("Status:${statuses.size}")
-    if (tags.isNotEmpty()) parts.add("Tag:${tags.size}")
+    if (accountIds.isNotEmpty()) parts.add("${if (isBn) "অ্যাকাউন্ট" else "Accounts"}:${accountIds.size}")
+    if (categoryIds.isNotEmpty()) parts.add("${if (isBn) "ক্যাটাগরি" else "Cat"}:${categoryIds.size}")
+    if (subcategoryIds.isNotEmpty()) parts.add("${if (isBn) "সাবক্যাটাগরি" else "Sub"}:${subcategoryIds.size}")
+    if (transactionTypes.isNotEmpty()) {
+      val typeText = transactionTypes.joinToString("/") { tName ->
+        runCatching { TransactionType.valueOf(tName).label(isBn) }.getOrDefault(tName)
+      }
+      parts.add("${if (isBn) "ধরন" else "Type"}:$typeText")
+    }
+    if (counterparties.isNotEmpty()) parts.add("${if (isBn) "প্রাপক/দাতা" else "Party"}:${counterparties.size}")
+    if (paymentMethods.isNotEmpty()) parts.add("${if (isBn) "মাধ্যম" else "Method"}:${paymentMethods.size}")
+    if (statuses.isNotEmpty()) parts.add("${if (isBn) "অবস্থা" else "Status"}:${statuses.size}")
+    if (tags.isNotEmpty()) parts.add("${if (isBn) "ট্যাগ" else "Tag"}:${tags.size}")
     return parts.joinToString(" | ")
   }
 }
@@ -256,7 +261,8 @@ object ReportFilterEngine {
     }
     ReportGroupBy.STATUS -> {
       val st = tx.status.trim().ifEmpty { "Cleared" }
-      st to st
+      val lbl = if (isBn && st.equals("Cleared", ignoreCase = true)) "সম্পন্ন" else st
+      st to lbl
     }
   }
 

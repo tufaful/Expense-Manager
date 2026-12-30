@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -12,6 +13,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -26,6 +28,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.core.localization.LocalStrings
@@ -51,11 +56,14 @@ import java.io.File
 @Composable
 fun LedgerScreen(
   state: MainUiState,
+  initialOpenFilters: Boolean = false,
+  onConsumedOpenFilters: () -> Unit = {},
   onAddTransaction: () -> Unit,
   onSelectTransaction: (TransactionEntity) -> Unit,
   onBulkDelete: (Set<String>) -> Unit = {},
   onRestoreTransaction: (String) -> Unit = {},
   onHardDeleteTransaction: (String) -> Unit = {},
+  onEmptyTrash: () -> Unit = {},
 ) {
   val strings = LocalStrings.current
   val isBn = state.isBn
@@ -63,20 +71,38 @@ fun LedgerScreen(
   val masked = state.settings.hideBalances
 
   var query by rememberSaveable { mutableStateOf("") }
-  var typeFilter by remember { mutableStateOf<TransactionType?>(null) }
+  var typeFilter by rememberSaveable { mutableStateOf<TransactionType?>(null) }
   var accountFilter by rememberSaveable { mutableStateOf<String?>(null) }
   var categoryFilter by rememberSaveable { mutableStateOf<String?>(null) }
   var minAmountText by rememberSaveable { mutableStateOf("") }
-  var sortOrder by remember { mutableStateOf(SortOrder.DATE_DESC) }
+  var sortOrder by rememberSaveable { mutableStateOf(SortOrder.DATE_DESC) }
   var showSortMenu by remember { mutableStateOf(false) }
   var filtersVisible by rememberSaveable { mutableStateOf(false) }
-  var showFilterDialog by remember { mutableStateOf(false) }
-  var showTrashSheet by remember { mutableStateOf(false) }
+  var showFilterDialog by rememberSaveable { mutableStateOf(false) }
+  var showTrashSheet by rememberSaveable { mutableStateOf(false) }
   var selectionMode by remember { mutableStateOf(false) }
   var selectedIds by remember { mutableStateOf(setOf<String>()) }
+  var showBulkDeleteConfirm by remember { mutableStateOf(false) }
 
-  val minMinor = remember(minAmountText, state.baseCurrency.decimalPlaces) {
-    MoneyMath.parseToMinorUnits(minAmountText, state.baseCurrency.decimalPlaces) ?: 0L
+  LaunchedEffect(initialOpenFilters) {
+    if (initialOpenFilters) {
+      filtersVisible = true
+      onConsumedOpenFilters()
+    }
+  }
+
+  BackHandler(enabled = selectionMode) {
+    selectionMode = false
+    selectedIds = emptySet()
+  }
+
+  val minMinor = remember(minAmountText, state.baseCurrency) {
+    MoneyMath.parseToMinorUnits(
+      minAmountText,
+      state.baseCurrency.decimalPlaces,
+      state.baseCurrency.decimalSeparator,
+      state.baseCurrency.thousandSeparator,
+    ) ?: 0L
   }
   val activeFilterCount = (if (query.isNotBlank()) 1 else 0) +
     (if (typeFilter != null) 1 else 0) +
@@ -87,9 +113,10 @@ fun LedgerScreen(
   val filtered by remember(state.transactions, query, typeFilter, accountFilter, categoryFilter, minMinor, sortOrder, state.categories, state.accounts) {
     derivedStateOf {
       val q = query.trim().lowercase()
+      val tf = typeFilter
       state.transactions
         .filter { tx ->
-          (typeFilter == null || tx.transactionType == typeFilter!!.name) &&
+          (tf == null || tx.transactionType == tf.name) &&
             (accountFilter == null || tx.accountId == accountFilter || tx.destinationAccountId == accountFilter) &&
             (categoryFilter == null || tx.categoryId == categoryFilter) &&
             (minMinor <= 0L || tx.baseAmountMinor >= minMinor) &&
@@ -166,11 +193,35 @@ fun LedgerScreen(
         title = if (selectionMode) "${selectedIds.size} ${strings.selectedCountSuffix}" else strings.navLedger,
         trailing = {
           if (selectionMode) {
-            IconButton(onClick = {
-              if (selectedIds.isNotEmpty()) onBulkDelete(selectedIds)
-              selectedIds = emptySet()
-              selectionMode = false
-            }) { Icon(Icons.Rounded.DeleteOutline, contentDescription = strings.delete, tint = FinanceTheme.colors.expense) }
+            val allVisibleIds = filtered.map { it.id }.toSet()
+            val allSelected = allVisibleIds.isNotEmpty() && selectedIds.containsAll(allVisibleIds)
+            IconButton(
+              onClick = {
+                selectedIds = if (allSelected) emptySet() else allVisibleIds
+              },
+              modifier = Modifier.testTag("ledger_select_all_button"),
+            ) {
+              Icon(
+                if (allSelected) Icons.Rounded.Deselect else Icons.Rounded.SelectAll,
+                contentDescription = if (allSelected) {
+                  if (isBn) "সব বাতিল করুন" else "Clear selection"
+                } else {
+                  if (isBn) "সব নির্বাচন করুন" else "Select all"
+                },
+                tint = MaterialTheme.colorScheme.primary,
+              )
+            }
+            IconButton(
+              onClick = { if (selectedIds.isNotEmpty()) showBulkDeleteConfirm = true },
+              enabled = selectedIds.isNotEmpty(),
+              modifier = Modifier.testTag("ledger_bulk_delete_button"),
+            ) {
+              Icon(
+                Icons.Rounded.DeleteOutline,
+                contentDescription = strings.delete,
+                tint = if (selectedIds.isNotEmpty()) FinanceTheme.colors.expense else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
+              )
+            }
             IconButton(onClick = { selectedIds = emptySet(); selectionMode = false }) {
               Icon(Icons.Rounded.Close, contentDescription = strings.cancel)
             }
@@ -199,7 +250,7 @@ fun LedgerScreen(
               }
             }
             IconButton(onClick = { selectionMode = true }) {
-              Icon(Icons.Rounded.Checklist, contentDescription = "Select multiple", tint = MaterialTheme.colorScheme.primary)
+              Icon(Icons.Rounded.Checklist, contentDescription = if (isBn) "একাধিক নির্বাচন করুন" else "Select multiple", tint = MaterialTheme.colorScheme.primary)
             }
             Box {
               IconButton(onClick = { showSortMenu = true }, modifier = Modifier.testTag("ledger_sort_button")) {
@@ -314,7 +365,7 @@ fun LedgerScreen(
               placeholder = { Text(strings.search) },
               leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
               trailingIcon = if (query.isNotEmpty()) {
-                { IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Cancel, contentDescription = "Clear") } }
+                { IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Cancel, contentDescription = if (isBn) "মুছে ফেলুন" else "Clear") } }
               } else null,
               singleLine = true,
               shape = RoundedCornerShape(12.dp),
@@ -492,12 +543,44 @@ fun LedgerScreen(
     }
   }
 
+  if (showBulkDeleteConfirm) {
+    AlertDialog(
+      onDismissRequest = { showBulkDeleteConfirm = false },
+      title = { Text(if (isBn) "নির্বাচিত লেনদেন মুছবেন?" else "Delete selected transactions?") },
+      text = {
+        Text(
+          if (isBn) "${selectedIds.size}টি লেনদেন ট্র্যাশে সরানো হবে। পরে ট্র্যাশ থেকে পুনরুদ্ধার করা যাবে।"
+          else "${selectedIds.size} transaction(s) will be moved to Trash. You can restore them anytime."
+        )
+      },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            if (selectedIds.isNotEmpty()) onBulkDelete(selectedIds)
+            selectedIds = emptySet()
+            selectionMode = false
+            showBulkDeleteConfirm = false
+          },
+          colors = ButtonDefaults.textButtonColors(contentColor = FinanceTheme.colors.expense),
+        ) {
+          Text(strings.delete)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { showBulkDeleteConfirm = false }) { Text(strings.cancel) }
+      },
+    )
+  }
+
   if (showFilterDialog) {
     AlertDialog(
       onDismissRequest = { showFilterDialog = false },
       title = { Text(strings.filter) },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(
+          modifier = Modifier.verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
           Text(strings.accounts, style = MaterialTheme.typography.labelLarge)
           LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             item { FilterChip(selected = accountFilter == null, onClick = { accountFilter = null }, label = { Text(strings.all) }) }
@@ -516,6 +599,7 @@ fun LedgerScreen(
             value = minAmountText,
             onValueChange = { minAmountText = it },
             label = { Text("${strings.minAmountLabel} (${state.baseCurrency.symbol})") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
           )
@@ -536,34 +620,125 @@ fun LedgerScreen(
       dragHandle = { com.example.ui.components.IosGrabberHandle() },
       containerColor = MaterialTheme.colorScheme.background,
     ) {
-      Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(strings.trash, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), modifier = Modifier.padding(horizontal = 4.dp))
+      var pendingHardDelete by remember { mutableStateOf<TransactionEntity?>(null) }
+      var confirmEmptyTrash by remember { mutableStateOf(false) }
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 16.dp)
+          .padding(bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(strings.trash, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+          if (state.deletedTransactions.isNotEmpty()) {
+            TextButton(
+              onClick = { confirmEmptyTrash = true },
+              colors = ButtonDefaults.textButtonColors(contentColor = FinanceTheme.colors.expense),
+              modifier = Modifier.heightIn(min = 48.dp).testTag("empty_trash_button"),
+            ) {
+              Text(if (state.isBn) "সব খালি করুন" else "Empty Trash")
+            }
+          }
+        }
         if (state.deletedTransactions.isEmpty()) {
           Text(strings.noDataTitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
         } else {
-          com.example.ui.components.IosGroupedSection {
-            state.deletedTransactions.forEachIndexed { idx, dtx ->
+          LazyColumn(
+            modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+          ) {
+            items(state.deletedTransactions, key = { it.id }) { dtx ->
               val cur = state.currencyMap[dtx.currencyId] ?: state.baseCurrency
-              Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+              Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
               ) {
-                Column(modifier = Modifier.weight(1f)) {
-                  Text(dtx.description.ifBlank { dtx.transactionType }, style = MaterialTheme.typography.titleSmall)
-                  Text(formatMoney(dtx.amountMinor, cur, useBnDigits = state.useBnDigits), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(
+                  modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(dtx.description.ifBlank { dtx.transactionType }, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                      formatMoney(dtx.amountMinor, cur, masked = masked, useBnDigits = state.useBnDigits),
+                      style = MaterialTheme.typography.labelMedium,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                  }
+                  TextButton(onClick = { onRestoreTransaction(dtx.id) }) { Text(strings.restoreItem) }
+                  IconButton(onClick = { pendingHardDelete = dtx }) {
+                    Icon(Icons.Rounded.DeleteForever, contentDescription = strings.deleteForever, tint = FinanceTheme.colors.expense)
+                  }
                 }
-                TextButton(onClick = { onRestoreTransaction(dtx.id) }) { Text(strings.restoreItem) }
-                IconButton(onClick = { onHardDeleteTransaction(dtx.id) }) {
-                  Icon(Icons.Rounded.DeleteForever, contentDescription = strings.deleteForever, tint = FinanceTheme.colors.expense)
-                }
-              }
-              if (idx < state.deletedTransactions.lastIndex) {
-                com.example.ui.components.IosHairlineDivider(insetStart = 14.dp)
               }
             }
           }
         }
+      }
+      if (confirmEmptyTrash) {
+        AlertDialog(
+          onDismissRequest = { confirmEmptyTrash = false },
+          title = { Text(if (state.isBn) "ট্র্যাশ খালি করবেন?" else "Empty Trash?") },
+          text = {
+            Text(
+              if (state.isBn) {
+                "ট্র্যাশের ${state.deletedTransactions.size}টি লেনদেন স্থায়ীভাবে মুছে ফেলা হবে। এটি আর ফিরিয়ে আনা যাবে না।"
+              } else {
+                "All ${state.deletedTransactions.size} trashed transaction(s) will be permanently deleted and cannot be recovered."
+              },
+            )
+          },
+          confirmButton = {
+            TextButton(
+              onClick = {
+                onEmptyTrash()
+                confirmEmptyTrash = false
+              },
+              colors = ButtonDefaults.textButtonColors(contentColor = FinanceTheme.colors.expense),
+            ) {
+              Text(if (state.isBn) "সব মুছুন" else "Delete All")
+            }
+          },
+          dismissButton = {
+            TextButton(onClick = { confirmEmptyTrash = false }) { Text(strings.cancel) }
+          },
+        )
+      }
+      pendingHardDelete?.let { dtx ->
+        AlertDialog(
+          onDismissRequest = { pendingHardDelete = null },
+          title = { Text(strings.deleteForever) },
+          text = {
+            Text(
+              if (state.isBn) {
+                "\"${dtx.description.ifBlank { dtx.transactionType }}\" স্থায়ীভাবে মুছে ফেলা হবে। এটি আর ফিরিয়ে আনা যাবে না।"
+              } else {
+                "\"${dtx.description.ifBlank { dtx.transactionType }}\" will be permanently deleted and cannot be recovered."
+              },
+            )
+          },
+          confirmButton = {
+            TextButton(
+              onClick = {
+                onHardDeleteTransaction(dtx.id)
+                pendingHardDelete = null
+              },
+              colors = ButtonDefaults.textButtonColors(contentColor = FinanceTheme.colors.expense),
+            ) {
+              Text(strings.deleteForever)
+            }
+          },
+          dismissButton = {
+            TextButton(onClick = { pendingHardDelete = null }) { Text(strings.cancel) }
+          },
+        )
       }
     }
   }
@@ -595,22 +770,39 @@ fun TransactionDetailSheet(
   val acc = state.accountMap[tx.accountId]
   val destAcc = tx.destinationAccountId?.let { state.accountMap[it] }
   var confirmDelete by remember { mutableStateOf(false) }
+  var confirmReverse by remember { mutableStateOf(false) }
   var receiptViewerIndex by remember { mutableStateOf<Int?>(null) }
   var pendingDeleteAttachment by remember { mutableStateOf<TransactionAttachmentEntity?>(null) }
 
   val metadataRows = buildList {
     add(strings.date to "${DateUtils.formatShortDate(tx.transactionDate, state.isBn)} • ${DateUtils.formatTime(tx.transactionDate, state.useBnDigits)}")
     add(strings.accounts to if (destAcc != null) "${acc?.name ?: ""} → ${destAcc.name}" else (acc?.name ?: ""))
+    if (tx.counterparty.isNotBlank()) {
+      val partyLabel = if (type == TransactionType.INCOME) strings.payer else strings.payee
+      add(partyLabel to tx.counterparty)
+    }
     if (cat != null) {
       val catStr = (if (state.isBn) cat.nameBn else cat.name) + (sub?.let { " › ${if (state.isBn) it.nameBn else it.name}" } ?: "")
       add(strings.category to catStr)
     }
     if (tx.description.isNotBlank()) add(strings.description to tx.description)
     if (tx.paymentMethod.isNotBlank()) add(strings.paymentMethod to tx.paymentMethod)
+    if (tx.status.isNotBlank()) {
+      val statusDisplay = if (state.isBn && tx.status.equals("Cleared", ignoreCase = true)) "সম্পন্ন" else tx.status
+      add(strings.statusLabel to statusDisplay)
+    }
     if (tx.reference.isNotBlank()) add(strings.reference to tx.reference)
+    if (tx.taxMinor > 0L) add(strings.taxLabel to formatMoney(tx.taxMinor, cur, masked = state.settings.hideBalances, useBnDigits = state.useBnDigits))
+    if (tx.quantity.isNotBlank() && (tx.quantity != "1" || !tx.unit.equals("PCS", ignoreCase = true))) {
+      add(strings.quantityLabel to "${tx.quantity} ${tx.unit}".trim())
+    }
     if (tx.tags.isNotBlank()) add(strings.tags to tx.tags)
     if (tx.notes.isNotBlank()) add(strings.notes to tx.notes)
-    if (tx.feeMinor > 0L) add(strings.transferFee to formatMoney(tx.feeMinor, cur, useBnDigits = state.useBnDigits))
+    if (tx.destinationAmountMinor != null && destAcc != null && destAcc.currencyId != tx.currencyId) {
+      val destCur = state.currencyMap[destAcc.currencyId] ?: state.baseCurrency
+      add(strings.destinationAmount to formatMoney(tx.destinationAmountMinor, destCur, masked = state.settings.hideBalances, useBnDigits = state.useBnDigits))
+    }
+    if (tx.feeMinor > 0L) add(strings.transferFee to formatMoney(tx.feeMinor, cur, masked = state.settings.hideBalances, useBnDigits = state.useBnDigits))
   }
 
   ModalBottomSheet(
@@ -652,8 +844,9 @@ fun TransactionDetailSheet(
           },
         )
         if (tx.currencyId != state.baseCurrency.id) {
+          val rateLabel = if (state.isBn) "হার" else "Rate"
           Text(
-            "≈ ${formatMoney(tx.baseAmountMinor, state.baseCurrency, useBnDigits = state.useBnDigits)} (Rate: ${tx.exchangeRate})",
+            "≈ ${formatMoney(tx.baseAmountMinor, state.baseCurrency, masked = state.settings.hideBalances, useBnDigits = state.useBnDigits)} ($rateLabel: ${tx.exchangeRate})",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
@@ -895,12 +1088,20 @@ fun TransactionDetailSheet(
               horizontalArrangement = Arrangement.SpaceBetween,
               verticalAlignment = Alignment.CenterVertically,
             ) {
+              val entryTypeLabel = when (le.entryType) {
+                "DEBIT" -> if (state.isBn) "ডেবিট" else "DEBIT"
+                "CREDIT" -> if (state.isBn) "ক্রেডিট" else "CREDIT"
+                else -> le.entryType
+              }
               Text(
-                "${le.entryType} • ${state.accountMap[le.accountId]?.name ?: le.accountId.take(6)}",
+                "$entryTypeLabel • ${state.accountMap[le.accountId]?.name ?: le.accountId.take(6)}",
                 style = MaterialTheme.typography.labelMedium,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
               )
               Text(
-                formatMoney(le.signedAmountMinor, leCur, showSign = true, useBnDigits = state.useBnDigits),
+                formatMoney(le.signedAmountMinor, leCur, masked = state.settings.hideBalances, showSign = true, useBnDigits = state.useBnDigits),
                 style = MaterialTheme.typography.labelLarge,
                 color = if (le.signedAmountMinor >= 0) colors.income else colors.expense,
               )
@@ -946,7 +1147,7 @@ fun TransactionDetailSheet(
           }
           if (!tx.isReversed && type != TransactionType.ADJUSTMENT) {
             OutlinedButton(
-              onClick = onReverse,
+              onClick = { confirmReverse = true },
               shape = RoundedCornerShape(12.dp),
               modifier = Modifier.weight(1f).heightIn(min = 48.dp),
             ) {
@@ -969,6 +1170,27 @@ fun TransactionDetailSheet(
     }
   }
 
+  if (confirmReverse) {
+    AlertDialog(
+      onDismissRequest = { confirmReverse = false },
+      title = { Text(strings.reverseTransaction) },
+      text = {
+        Text(
+          if (state.isBn) "এই লেনদেনের বিপরীতে একটি রিভার্স এন্ট্রি তৈরি হবে এবং মূল রেকর্ড ইতিহাস হিসেবে থেকে যাবে। এগিয়ে যাবেন?"
+          else "A compensating reversal entry will be created while preserving this original record for audit history. Continue?"
+        )
+      },
+      confirmButton = {
+        TextButton(onClick = { confirmReverse = false; onReverse() }) {
+          Text(strings.reverseTransaction)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { confirmReverse = false }) { Text(strings.cancel) }
+      },
+    )
+  }
+
   if (confirmDelete) {
     AlertDialog(
       onDismissRequest = { confirmDelete = false },
@@ -989,10 +1211,15 @@ private fun DetailRow(label: String, value: String) {
   Row(
     modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
     horizontalArrangement = Arrangement.SpaceBetween,
-    verticalAlignment = Alignment.CenterVertically,
+    verticalAlignment = Alignment.Top,
   ) {
     Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Spacer(Modifier.width(12.dp))
-    Text(value, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
+    Text(
+      value,
+      style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+      textAlign = TextAlign.End,
+      modifier = Modifier.weight(1f),
+    )
   }
 }

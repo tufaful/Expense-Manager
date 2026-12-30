@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy Policy — Expense Manager</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f6f8fc;
+      --card: #ffffff;
+      --text: #1b1f27;
+      --muted: #566070;
+      --accent: #0b57d0;
+      --border: #dfe4ee;
+      --badge-bg: #e7f0fe;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f131a;
+        --card: #161b24;
+        --text: #e6ebf5;
+        --muted: #9aa5b5;
+        --accent: #a8c7fa;
+        --border: #283040;
+        --badge-bg: #1e293d;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans Bengali", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    .container {
+      max-width: 820px;
+      margin: 0 auto;
+      padding: 28px 18px 56px;
+    }
+    header {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 28px 24px;
+      margin-bottom: 20px;
+    }
+    .badge {
+      display: inline-block;
+      background: var(--badge-bg);
+      color: var(--accent);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 4px 12px;
+      border-radius: 999px;
+      margin-bottom: 10px;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 28px;
+      line-height: 1.25;
+    }
+    .meta {
+      margin: 0;
+      color: var(--muted);
+      font-size: 14px;
+    }
+    nav.lang-switch {
+      display: flex;
+      gap: 10px;
+      margin-top: 16px;
+      flex-wrap: wrap;
+    }
+    nav.lang-switch a {
+      color: var(--accent);
+      text-decoration: none;
+      border: 1px solid var(--border);
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    section {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 24px;
+      margin-bottom: 20px;
+    }
+    h2 {
+      margin: 0 0 12px;
+      font-size: 22px;
+      color: var(--accent);
+    }
+    h3 {
+      margin: 20px 0 8px;
+      font-size: 17px;
+    }
+    p, li { font-size: 15.5px; }
+    ul { padding-left: 20px; margin: 8px 0; }
+    li { margin-bottom: 6px; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.9em;
+      background: var(--badge-bg);
+      padding: 2px 6px;
+      border-radius: 6px;
+    }
+    a { color: var(--accent); }
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 13px;
+      margin-top: 12px;
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <header>
+      <span class="badge">100% Offline • Zero INTERNET Permission</span>
+      <h1>Privacy Policy — Expense Manager</h1>
+      <p class="meta">
+        Package ID: <code>com.tufaful.expensemanager</code> &nbsp;•&nbsp;
+        Developer: <strong>tufaful</strong> &nbsp;•&nbsp;
+        Last updated: December 29, 2026
+      </p>
+      <nav class="lang-switch" aria-label="Language jump links">
+        <a href="#english">English</a>
+        <a href="#bengali">বাংলা (Bengali)</a>
+        <a href="https://github.com/tufaful/Expense-Manager" target="_blank" rel="noopener noreferrer">GitHub Repository</a>
+      </nav>
+    </header>
+
+    <section id="english">
+      <h2>English</h2>
+      <p>
+        <strong>Expense Manager</strong> is built to operate <strong>100% offline</strong>. Your financial records belong exclusively to you and remain strictly on your Android device.
+      </p>
+
+      <h3>1. Data Collection &amp; Sharing</h3>
+      <ul>
+        <li><strong>Zero Network Access:</strong> The app intentionally omits the <code>android.permission.INTERNET</code> permission.</li>
+        <li><strong>No Data Collected or Shared:</strong> We do not collect, transmit, sell, rent, or share any personal or financial data with any server, cloud database, analytics service, or advertising network.</li>
+        <li><strong>No Accounts or Ads:</strong> There are no sign-ups, subscriptions, ads, or third-party tracking SDKs.</li>
+      </ul>
+
+      <h3>2. Local Data Storage</h3>
+      <ul>
+        <li>All accounts, transactions, budgets, savings goals, debts, recurring rules, custom lookups, receipt photos, audit logs (automatically capped to the latest 7 days or 100 entries), and preferences are stored locally using Room (SQLite), DataStore, and private app storage (<code>filesDir/receipts/</code>).</li>
+        <li>OS cloud auto-backup is disabled (<code>android:allowBackup="false"</code> with explicit exclusion rules) so financial records are never silently copied to unencrypted cloud storage.</li>
+        <li>User-initiated backups (<code>.emzip</code> / <code>.embackup</code>) and exports (CSV, Excel <code>.xlsx</code>, PDF) stay entirely under your control. Password-protected backups use <strong>AES-256-GCM</strong> encryption (<code>PBKDF2WithHmacSHA256</code>).</li>
+      </ul>
+
+      <h3>3. Device Permissions</h3>
+      <p>Every permission is optional and requested only when you use its feature:</p>
+      <ul>
+        <li><code>CAMERA</code> — Only to capture receipt photos attached to transactions.</li>
+        <li><code>RECORD_AUDIO</code> — Only for voice-to-text transaction entry.</li>
+        <li><code>POST_NOTIFICATIONS</code> (Android 13+) — Only for offline budget, debt, and recurring bill reminders.</li>
+        <li><code>USE_BIOMETRIC</code> / <code>VIBRATE</code> — Only for local biometric unlock and optional keypad feedback.</li>
+        <li><strong>Gallery Photo Selection:</strong> Uses Android's zero-permission <strong>Photo Picker</strong> (<code>PickMultipleVisualMedia</code>). Broad storage permissions such as <code>READ_EXTERNAL_STORAGE</code> or <code>READ_MEDIA_IMAGES</code> are never requested.</li>
+      </ul>
+
+      <h3>4. Security &amp; Data Deletion</h3>
+      <p>
+        You can protect the app with a salted <code>PBKDF2WithHmacSHA256</code> PIN Lock (with cooldown protection), Biometric Unlock, auto-lock timer, and Screen Protection (<code>FLAG_SECURE</code>). Because no data lives on our servers, you can permanently delete your data anytime from Trash, by clearing app storage in Android Settings, or by uninstalling the app.
+      </p>
+
+      <h3>5. Children's Privacy</h3>
+      <p>
+        Expense Manager does not knowingly collect any personal information from anyone, including children under 13.
+      </p>
+
+      <h3>6. Changes &amp; Contact</h3>
+      <p>
+        Updates to this policy will be posted on this page with an updated date. For questions or privacy requests, open an issue at
+        <a href="https://github.com/tufaful/Expense-Manager/issues" target="_blank" rel="noopener noreferrer">github.com/tufaful/Expense-Manager/issues</a>.
+      </p>
+    </section>
+
+    <section id="bengali" lang="bn">
+      <h2>বাংলা (Bengali)</h2>
+      <p>
+        <strong>Expense Manager (খরচ ব্যবস্থাপক)</strong> সম্পূর্ণ <strong>১০০% অফলাইন</strong> ব্যক্তিগত হিসাব ব্যবস্থাপক অ্যাপ। আপনার সব আর্থিক তথ্য কেবল আপনার অ্যান্ড্রয়েড ডিভাইসেই সংরক্ষিত থাকে।
+      </p>
+
+      <h3>১. তথ্য সংগ্রহ ও শেয়ারিং</h3>
+      <ul>
+        <li><strong>শূন্য ইন্টারনেট অনুমতি:</strong> এই অ্যাপে ইচ্ছাকৃতভাবেই <code>INTERNET</code> পারমিশন রাখা হয়নি।</li>
+        <li><strong>কোনো তথ্য সংগ্রহ বা শেয়ার করা হয় না:</strong> কোনো সার্ভার, ক্লাউড ডাটাবেস, অ্যানালিটিক্স বা বিজ্ঞাপন নেটওয়ার্কে আপনার কোনো ব্যক্তিগত বা আর্থিক তথ্য পাঠানো, বিক্রি বা শেয়ার করা হয় না।</li>
+        <li><strong>অ্যাকাউন্ট বা বিজ্ঞাপন নেই:</strong> কোনো লগইন, সাইন-আপ, বিজ্ঞাপন বা থার্ড-পার্টি ট্র্যাকার নেই।</li>
+      </ul>
+
+      <h3>২. স্থানীয় ডাটা সংরক্ষণ</h3>
+      <ul>
+        <li>আপনার অ্যাকাউন্ট, লেনদেন, বাজেট, সঞ্চয় লক্ষ্য, ঋণ, পৌনঃপুনিক বিল, কাস্টম তালিকা, রসিদের ছবি, অডিট লগ (সর্বোচ্চ ৭ দিন বা ১০০টি এন্ট্রি) এবং সেটিংস কেবল ফোনের প্রাইভেট স্টোরেজে (Room SQLite, DataStore ও <code>filesDir/receipts/</code>) সংরক্ষিত থাকে।</li>
+        <li>আনএনক্রিপ্টেড ক্লাউড কপি ঠেকাতে Android অটো-ব্যাকআপ বন্ধ (<code>android:allowBackup="false"</code>) রাখা হয়েছে।</li>
+        <li>ব্যাকআপ (<code>.emzip</code> / <code>.embackup</code>) ও রিপোর্ট (CSV, Excel <code>.xlsx</code>, PDF) এক্সপোর্ট সম্পূর্ণ আপনার নিয়ন্ত্রণে। পাসওয়ার্ডযুক্ত ব্যাকআপ <strong>AES-256-GCM</strong> এনক্রিপশন ব্যবহার করে।</li>
+      </ul>
+
+      <h3>৩. ডিভাইস পারমিশন</h3>
+      <ul>
+        <li><code>CAMERA</code> — কেবল লেনদেনে রসিদের ছবি তোলার জন্য।</li>
+        <li><code>RECORD_AUDIO</code> — কেবল ভয়েস দিয়ে লেনদেন লেখার জন্য।</li>
+        <li><code>POST_NOTIFICATIONS</code> (Android 13+) — কেবল অফলাইন বাজেট, ঋণ ও বিল রিমাইন্ডারের জন্য।</li>
+        <li><code>USE_BIOMETRIC</code> / <code>VIBRATE</code> — কেবল লোকাল ফিঙ্গারপ্রিন্ট/ফেস আনলক ও ঐচ্ছিক ভাইব্রেশন ফিডব্যাকের জন্য।</li>
+        <li><strong>গ্যালারি থেকে ছবি নির্বাচন:</strong> Android-এর জিরো-পারমিশন <strong>Photo Picker</strong> (<code>PickMultipleVisualMedia</code>) ব্যবহার করা হয়—কোনো <code>READ_EXTERNAL_STORAGE</code> বা <code>READ_MEDIA_IMAGES</code> পারমিশন চাওয়া হয় না।</li>
+      </ul>
+
+      <h3>৪. নিরাপত্তা ও ডাটা মুছে ফেলার অধিকার</h3>
+      <p>
+        পিন লক (লকআউট সুরক্ষাসহ), বায়োমেট্রিক আনলক, অটো-লক ও স্ক্রিনশট সুরক্ষা (<code>FLAG_SECURE</code>) ব্যবহার করতে পারবেন। যেহেতু কোনো তথ্য আমাদের সার্ভারে থাকে না, তাই ট্র্যাশ থেকে স্থায়ীভাবে মুছে, Android Settings থেকে Storage Clear করে বা অ্যাপ আনইনস্টল করলেই সব তথ্য মুছে যাবে।
+      </p>
+
+      <h3>৫. শিশুদের গোপনীয়তা</h3>
+      <p>
+        এই অ্যাপটি কোনো ব্যক্তি বা ১৩ বছরের কম বয়সী শিশুদের কাছ থেকে সচেতনভাবে কোনো ব্যক্তিগত তথ্য সংগ্রহ করে না।
+      </p>
+
+      <h3>৬. পরিবর্তন ও যোগাযোগ</h3>
+      <p>
+        নীতিমালায় পরিবর্তন এলে নতুন তারিখসহ এই পেজেই প্রকাশ করা হবে। প্রশ্ন বা যোগাযোগের জন্য:
+        <a href="https://github.com/tufaful/Expense-Manager/issues" target="_blank" rel="noopener noreferrer">github.com/tufaful/Expense-Manager/issues</a>
+      </p>
+    </section>
+
+    <footer>
+      &copy; 2026 tufaful — Expense Manager (<code>com.tufaful.expensemanager</code>)
+    </footer>
+  </main>
+</body>
+</html>

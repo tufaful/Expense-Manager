@@ -158,6 +158,7 @@ fun MetricDrillDownScreen(
                   style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.weight(1f, fill = false),
                 )
                 Spacer(Modifier.width(4.dp))
                 Icon(
@@ -658,6 +659,7 @@ fun MetricDrillDownScreen(
                   ),
                   color = amtColor.copy(alpha = rowAlpha),
                   maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
                 )
                 Icon(
                   Icons.Rounded.ChevronRight,

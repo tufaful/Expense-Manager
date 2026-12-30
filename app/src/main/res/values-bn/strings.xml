@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">খরচ ব্যবস্থাপক</string>
+    <string name="app_lock_subtitle">আপনার আর্থিক হিসাব দেখতে আনলক করুন</string>
+    <string name="file_provider_desc">রিসিপ্ট এবং ব্যাকআপ ফাইল শেয়ার করার প্রোভাইডার</string>
+    <string name="widget_balance_label">ব্যালেন্স ও নগদ প্রবাহ</string>
+    <string name="widget_budget_label">বাজেট ও সঞ্চয়</string>
+    <string name="widget_balance_name">খরচ ব্যবস্থাপক ব্যালেন্স সারসংক্ষেপ</string>
+    <string name="widget_budget_name">খরচ ব্যবস্থাপক বাজেট অগ্রগতি</string>
+    <string name="widget_income_label">আয়</string>
+    <string name="widget_expense_label">ব্যয়</string>
+</resources>

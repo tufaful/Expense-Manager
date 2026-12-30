@@ -10,7 +10,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -150,7 +149,9 @@ fun MoreHubScreen(
       ) {
         IosNavigationRow(
           icon = Icons.Rounded.ShoppingBag,
-          iconBgColor = Color(0xFFFF3B30),
+          iconBgColor = MaterialTheme.colorScheme.errorContainer,
+          iconTint = MaterialTheme.colorScheme.onErrorContainer,
+          useTonalIcon = true,
           title = strings.expenseCategoriesTitle,
           trailing = "$expCatCount",
           modifier = Modifier.testTag("menu_categories"),
@@ -158,14 +159,16 @@ fun MoreHubScreen(
         )
         IosNavigationRow(
           icon = Icons.Rounded.Payments,
-          iconBgColor = Color(0xFF34C759),
+          iconBgColor = MaterialTheme.colorScheme.primaryContainer,
+          iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+          useTonalIcon = true,
           title = strings.incomeCategoriesTitle,
           trailing = "$incCatCount",
           onClick = { onNavigate(SecondaryScreen.INCOME_CATEGORIES) },
         )
         IosNavigationRow(
           icon = Icons.Rounded.PersonOutline,
-          iconBgColor = Color(0xFFFF9500),
+          iconBgColor = MaterialTheme.colorScheme.surfaceContainerHigh,
           title = strings.payee,
           trailing = "$payeeCount",
           modifier = Modifier.testTag("menu_payees"),
@@ -173,7 +176,7 @@ fun MoreHubScreen(
         )
         IosNavigationRow(
           icon = Icons.Rounded.Groups,
-          iconBgColor = Color(0xFFAF52DE),
+          iconBgColor = MaterialTheme.colorScheme.surfaceContainerHigh,
           title = strings.payer,
           trailing = "$payerCount",
           modifier = Modifier.testTag("menu_payers"),
@@ -181,7 +184,7 @@ fun MoreHubScreen(
         )
         IosNavigationRow(
           icon = Icons.Rounded.CreditCard,
-          iconBgColor = Color(0xFF5AC8FA),
+          iconBgColor = MaterialTheme.colorScheme.surfaceContainerHigh,
           title = strings.paymentMethodsTitle,
           trailing = "$pmCount",
           modifier = Modifier.testTag("menu_payment_methods"),
@@ -189,7 +192,7 @@ fun MoreHubScreen(
         )
         IosNavigationRow(
           icon = Icons.Rounded.CheckCircleOutline,
-          iconBgColor = Color(0xFFFF2D55),
+          iconBgColor = MaterialTheme.colorScheme.surfaceContainerHigh,
           title = strings.statusesTitle,
           trailing = "$statusCount",
           modifier = Modifier.testTag("menu_statuses"),
@@ -197,7 +200,7 @@ fun MoreHubScreen(
         )
         IosNavigationRow(
           icon = Icons.Rounded.Tag,
-          iconBgColor = Color(0xFF5856D6),
+          iconBgColor = MaterialTheme.colorScheme.surfaceContainerHigh,
           title = strings.tagsTitle,
           trailing = "${state.tags.size}",
           showDivider = false,
@@ -215,7 +218,7 @@ fun MoreHubScreen(
       ) {
         IosNavigationRow(
           icon = Icons.Rounded.Analytics,
-          iconBgColor = Color(0xFF30B0C7),
+          iconBgColor = MaterialTheme.colorScheme.surfaceContainerHigh,
           title = strings.diagnosticsTitle,
           trailing = "${state.auditLogs.size}",
           onClick = { onNavigate(SecondaryScreen.DIAGNOSTICS) },

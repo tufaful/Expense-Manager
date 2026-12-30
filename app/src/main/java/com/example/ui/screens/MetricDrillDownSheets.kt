@@ -9,8 +9,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BarChart
@@ -310,6 +312,7 @@ fun MetricChartSheet(
           Column(
             modifier = Modifier
               .fillMaxWidth()
+              .verticalScroll(rememberScrollState())
               .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
           ) {
@@ -483,6 +486,7 @@ fun MetricChartSheet(
           Column(
             modifier = Modifier
               .fillMaxWidth()
+              .verticalScroll(rememberScrollState())
               .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
           ) {

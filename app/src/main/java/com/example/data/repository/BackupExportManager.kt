@@ -814,6 +814,8 @@ class BackupExportManager(private val context: Context, private val repository: 
     groupByLabel: String = "Category",
     periodLabel: String = "",
     baseCurrency: CurrencyEntity? = null,
+    isBn: Boolean = false,
+    useBnDigits: Boolean = false,
   ): File {
     val transactions = filteredTransactions ?: db.transactionDao().getAll().filter { it.deletedAt == null }
       .sortedByDescending { it.transactionDate }
@@ -829,6 +831,8 @@ class BackupExportManager(private val context: Context, private val repository: 
       periodLabel = periodLabel,
       baseCurrency = baseCurrency,
       splitsByTxId = splitsByTxId,
+      isBn = isBn,
+      useBnDigits = useBnDigits,
     )
   }
 
@@ -841,6 +845,8 @@ class BackupExportManager(private val context: Context, private val repository: 
     filteredTransactions: List<TransactionEntity>? = null,
     groupedRows: List<GroupedReportRow> = emptyList(),
     groupByLabel: String = "Category",
+    isBn: Boolean = false,
+    useBnDigits: Boolean = false,
   ): File {
     val txs = filteredTransactions ?: db.transactionDao().getAll().filter { it.deletedAt == null }
       .sortedByDescending { it.transactionDate }
@@ -858,6 +864,8 @@ class BackupExportManager(private val context: Context, private val repository: 
       groupedRows = groupedRows,
       groupByLabel = groupByLabel,
       splitsByTxId = splitsByTxId,
+      isBn = isBn,
+      useBnDigits = useBnDigits,
     )
   }
 
@@ -872,6 +880,8 @@ class BackupExportManager(private val context: Context, private val repository: 
     groupByLabel: String = "Category",
     periodLabel: String = "",
     baseCurrency: CurrencyEntity? = null,
+    isBn: Boolean = false,
+    useBnDigits: Boolean = false,
   ): File {
     val txs = filteredTransactions ?: db.transactionDao().getAll().filter { it.deletedAt == null }
       .sortedByDescending { it.transactionDate }
@@ -887,6 +897,8 @@ class BackupExportManager(private val context: Context, private val repository: 
       periodLabel = periodLabel,
       baseCurrency = baseCurrency,
       splitsByTxId = splitsByTxId,
+      isBn = isBn,
+      useBnDigits = useBnDigits,
     )
   }
 

@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Bundle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -21,10 +22,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -44,6 +48,7 @@ import com.example.data.local.TransactionEntity
 import com.example.data.local.TransactionSplitEntity
 import com.example.domain.model.TransactionType
 import com.example.domain.util.CategorySelectionHelper
+import com.example.domain.util.DateUtils
 import com.example.domain.util.MoneyMath
 import com.example.ui.components.CalculatorDialog
 import com.example.ui.components.MultiSelectPickerSheet
@@ -53,7 +58,6 @@ import com.example.ui.components.ReceiptViewerDialog
 import com.example.ui.components.SingleSelectPickerSheet
 import com.example.ui.state.MainUiState
 import com.example.ui.theme.FinanceTheme
-import androidx.compose.ui.graphics.Color
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -182,6 +186,31 @@ private sealed interface ActiveTxPicker {
 private const val CLEAR_OPTION_ID = "__none__"
 private val COMMON_UNITS = listOf("PCS", "KG", "G", "L", "ML", "BOX", "PACK", "SET", "HOUR", "DAY", "MONTH")
 
+private val splitDraftListSaver = Saver<List<SplitDraft>, Bundle>(
+  save = { list ->
+    Bundle().apply {
+      putInt("size", list.size)
+      list.forEachIndexed { idx, d ->
+        putString("cat_$idx", d.categoryId)
+        putString("sub_$idx", d.subcategoryId)
+        putString("amt_$idx", d.amountText)
+        putString("note_$idx", d.note)
+      }
+    }
+  },
+  restore = { bundle ->
+    val size = bundle.getInt("size", 0)
+    (0 until size).map { idx ->
+      SplitDraft(
+        categoryId = bundle.getString("cat_$idx"),
+        subcategoryId = bundle.getString("sub_$idx"),
+        amountText = bundle.getString("amt_$idx") ?: "",
+        note = bundle.getString("note_$idx") ?: "",
+      )
+    }
+  },
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TransactionEditorSheet(
@@ -224,98 +253,114 @@ fun TransactionEditorSheet(
   val isBn = state.isBn
   val activeAccounts = state.accounts.filter { it.isActive }
 
-  var editingId by remember { mutableStateOf(seed.editingId) }
-  var type by remember { mutableStateOf(seed.initialType) }
-  var amountText by remember { mutableStateOf(seed.amountInput) }
-  var accountId by remember { mutableStateOf(seed.accountId ?: activeAccounts.firstOrNull()?.id ?: "") }
-  var destAccountId by remember { mutableStateOf(seed.destAccountId ?: activeAccounts.firstOrNull { it.id != accountId }?.id ?: "") }
-  var destAmountText by remember { mutableStateOf(seed.destAmountInput) }
-  var feeText by remember { mutableStateOf(seed.feeInput) }
-  var exchangeRateText by remember { mutableStateOf(seed.exchangeRateInput) }
-  var categoryId by remember { mutableStateOf(seed.categoryId) }
-  var subcategoryId by remember {
-    mutableStateOf(CategorySelectionHelper.resolveSubcategoryForParent(state.categories, seed.categoryId, seed.subcategoryId))
+  val initialAccountId = seed.accountId ?: activeAccounts.firstOrNull()?.id ?: ""
+  val initialDestAccountId = seed.destAccountId ?: activeAccounts.firstOrNull { it.id != initialAccountId }?.id ?: ""
+  val initialSubcategoryId = CategorySelectionHelper.resolveSubcategoryForParent(
+    state.categories, seed.categoryId, seed.subcategoryId
+  )
+  val initialSplitDec = state.currencyMap[activeAccounts.firstOrNull { it.id == initialAccountId }?.currencyId]?.decimalPlaces
+    ?: state.baseCurrency.decimalPlaces
+  val initialSplitDrafts = remember(seed, initialSplitDec, state.categories) {
+    if (seed.initialSplits.isNotEmpty()) {
+      seed.initialSplits.map {
+        SplitDraft(
+          categoryId = it.categoryId,
+          subcategoryId = CategorySelectionHelper.resolveSubcategoryForParent(state.categories, it.categoryId, it.subcategoryId),
+          amountText = MoneyMath.minorToEditableString(it.amountMinor, initialSplitDec),
+          note = it.note,
+        )
+      }
+    } else {
+      listOf(SplitDraft(), SplitDraft())
+    }
   }
-  var description by remember { mutableStateOf(seed.description) }
-  var notes by remember { mutableStateOf(seed.notes) }
-  var tagsText by remember { mutableStateOf(seed.tags) }
-  var paymentMethod by remember { mutableStateOf(seed.paymentMethod.ifBlank { "Cash" }) }
-  var reference by remember { mutableStateOf(seed.reference) }
-  var counterparty by remember { mutableStateOf(seed.counterparty) }
-  var status by remember { mutableStateOf(seed.status.ifBlank { "Cleared" }) }
-  var taxText by remember { mutableStateOf(seed.taxInput) }
-  var quantity by remember { mutableStateOf(seed.quantity.ifBlank { "1" }) }
-  var unit by remember { mutableStateOf(seed.unit.ifBlank { "PCS" }) }
-  var dateMillis by remember { mutableStateOf(seed.dateMillis) }
-  var merchantName by remember { mutableStateOf("") }
-  var receiptPaths by remember { mutableStateOf(seed.initialAttachmentPaths) }
-  var viewerIndex by remember { mutableStateOf<Int?>(null) }
-  var pendingCameraFile by remember { mutableStateOf<File?>(null) }
-  var errorText by remember { mutableStateOf<String?>(null) }
 
-  var showMoreFields by remember {
+  var editingId by rememberSaveable { mutableStateOf(seed.editingId) }
+  var type by rememberSaveable { mutableStateOf(seed.initialType) }
+  var amountText by rememberSaveable { mutableStateOf(seed.amountInput) }
+  var accountId by rememberSaveable { mutableStateOf(initialAccountId) }
+  var destAccountId by rememberSaveable { mutableStateOf(initialDestAccountId) }
+  var destAmountText by rememberSaveable { mutableStateOf(seed.destAmountInput) }
+  var feeText by rememberSaveable { mutableStateOf(seed.feeInput) }
+  var exchangeRateText by rememberSaveable { mutableStateOf(seed.exchangeRateInput) }
+  var categoryId by rememberSaveable { mutableStateOf(seed.categoryId) }
+  var subcategoryId by rememberSaveable { mutableStateOf(initialSubcategoryId) }
+  var description by rememberSaveable { mutableStateOf(seed.description) }
+  var notes by rememberSaveable { mutableStateOf(seed.notes) }
+  var tagsText by rememberSaveable { mutableStateOf(seed.tags) }
+  var paymentMethod by rememberSaveable { mutableStateOf(seed.paymentMethod.ifBlank { "Cash" }) }
+  var reference by rememberSaveable { mutableStateOf(seed.reference) }
+  var counterparty by rememberSaveable { mutableStateOf(seed.counterparty) }
+  var status by rememberSaveable { mutableStateOf(seed.status.ifBlank { "Cleared" }) }
+  var taxText by rememberSaveable { mutableStateOf(seed.taxInput) }
+  var quantity by rememberSaveable { mutableStateOf(seed.quantity.ifBlank { "1" }) }
+  var unit by rememberSaveable { mutableStateOf(seed.unit.ifBlank { "PCS" }) }
+  var dateMillis by rememberSaveable { mutableLongStateOf(seed.dateMillis) }
+  var merchantName by rememberSaveable { mutableStateOf("") }
+  var receiptPaths by rememberSaveable { mutableStateOf(seed.initialAttachmentPaths) }
+  var viewerIndex by rememberSaveable { mutableStateOf<Int?>(null) }
+  var pendingCameraPath by rememberSaveable { mutableStateOf<String?>(null) }
+  var errorText by rememberSaveable { mutableStateOf<String?>(null) }
+
+  var showMoreFields by rememberSaveable {
     mutableStateOf(
       seed.notes.isNotBlank() || seed.tags.isNotBlank() || seed.taxInput.isNotBlank() ||
         seed.quantity != "1" || seed.openReceiptMode || seed.initialAttachmentPaths.isNotEmpty() ||
         seed.feeInput.isNotBlank() || seed.destAmountInput.isNotBlank() || seed.exchangeRateInput.isNotBlank()
     )
   }
-  var splitMode by remember { mutableStateOf(seed.initialSplits.isNotEmpty()) }
-  var splitDrafts by remember {
-    val dec = state.currencyMap[activeAccounts.firstOrNull { it.id == accountId }?.currencyId]?.decimalPlaces
-      ?: state.baseCurrency.decimalPlaces
-    mutableStateOf(
-      if (seed.initialSplits.isNotEmpty()) {
-        seed.initialSplits.map {
-          SplitDraft(
-            categoryId = it.categoryId,
-            subcategoryId = CategorySelectionHelper.resolveSubcategoryForParent(state.categories, it.categoryId, it.subcategoryId),
-            amountText = MoneyMath.minorToEditableString(it.amountMinor, dec),
-            note = it.note,
-          )
-        }
-      } else {
-        listOf(SplitDraft(), SplitDraft())
-      }
-    )
+  var splitMode by rememberSaveable { mutableStateOf(seed.initialSplits.isNotEmpty()) }
+  var splitDrafts by rememberSaveable(stateSaver = splitDraftListSaver) {
+    mutableStateOf(initialSplitDrafts)
   }
 
   // Unified bottom-sheet picker state
   var activePicker by remember { mutableStateOf<ActiveTxPicker?>(null) }
-  var showDatePicker by remember { mutableStateOf(false) }
-  var showTimePicker by remember { mutableStateOf(false) }
-  var calcTarget by remember { mutableStateOf<String?>(null) } // "AMOUNT" or "TAX"
-  var showDiscardDialog by remember { mutableStateOf(false) }
-  var copiedFromExisting by remember { mutableStateOf(false) }
+  var showDatePicker by rememberSaveable { mutableStateOf(false) }
+  var showTimePicker by rememberSaveable { mutableStateOf(false) }
+  var calcTarget by rememberSaveable { mutableStateOf<String?>(null) } // "AMOUNT" or "TAX"
+  var showDiscardDialog by rememberSaveable { mutableStateOf(false) }
+  var confirmDeleteDialog by rememberSaveable { mutableStateOf(false) }
+  var copiedFromExisting by rememberSaveable { mutableStateOf(false) }
 
-  // Capture normalized initial state once so untouched defaults never trigger a discard prompt.
-  val initialSnapshot = remember {
+  LaunchedEffect(activeAccounts) {
+    if ((accountId.isBlank() || activeAccounts.none { it.id == accountId }) && activeAccounts.isNotEmpty()) {
+      accountId = activeAccounts.first().id
+    }
+    if ((destAccountId.isBlank() || destAccountId == accountId) && activeAccounts.size > 1) {
+      destAccountId = activeAccounts.firstOrNull { it.id != accountId }?.id ?: ""
+    }
+  }
+
+  // Capture normalized initial state from seed so untouched defaults never trigger a discard prompt,
+  // while edits made prior to rotation/camera still count as unsaved changes.
+  val initialSnapshot = remember(seed) {
     TransactionEditorSnapshot(
-      editingId = editingId,
-      type = type,
-      amountText = amountText,
-      accountId = accountId,
-      destAccountId = destAccountId,
-      destAmountText = destAmountText,
-      feeText = feeText,
-      exchangeRateText = exchangeRateText,
-      categoryId = categoryId,
-      subcategoryId = subcategoryId,
-      description = description,
-      notes = notes,
-      tagsText = tagsText,
-      paymentMethod = paymentMethod,
-      reference = reference,
-      counterparty = counterparty,
-      status = status,
-      taxText = taxText,
-      quantity = quantity,
-      unit = unit,
-      dateMillis = dateMillis,
-      merchantName = merchantName,
-      receiptPaths = receiptPaths,
-      splitMode = splitMode,
-      splitDrafts = splitDrafts,
+      editingId = seed.editingId,
+      type = seed.initialType,
+      amountText = seed.amountInput,
+      accountId = initialAccountId,
+      destAccountId = initialDestAccountId,
+      destAmountText = seed.destAmountInput,
+      feeText = seed.feeInput,
+      exchangeRateText = seed.exchangeRateInput,
+      categoryId = seed.categoryId,
+      subcategoryId = initialSubcategoryId,
+      description = seed.description,
+      notes = seed.notes,
+      tagsText = seed.tags,
+      paymentMethod = seed.paymentMethod.ifBlank { "Cash" },
+      reference = seed.reference,
+      counterparty = seed.counterparty,
+      status = seed.status.ifBlank { "Cleared" },
+      taxText = seed.taxInput,
+      quantity = seed.quantity.ifBlank { "1" },
+      unit = seed.unit.ifBlank { "PCS" },
+      dateMillis = seed.dateMillis,
+      merchantName = "",
+      receiptPaths = seed.initialAttachmentPaths,
+      splitMode = seed.initialSplits.isNotEmpty(),
+      splitDrafts = initialSplitDrafts,
     )
   }
 
@@ -392,9 +437,18 @@ fun TransactionEditorSheet(
     ActivityResultContracts.PickMultipleVisualMedia(maxItems = 10)
   ) { uris: List<Uri> ->
     if (uris.isNotEmpty()) {
+      val remaining = (10 - receiptPaths.size).coerceAtLeast(0)
+      if (remaining == 0) {
+        errorText = if (isBn) "সর্বোচ্চ ১০টি রিসিপ্ট যোগ করা যাবে" else "Maximum 10 receipts allowed."
+        return@rememberLauncherForActivityResult
+      }
+      val toImport = uris.take(remaining)
+      if (uris.size > remaining) {
+        errorText = if (isBn) "সর্বোচ্চ ১০টি রিসিপ্ট রাখা হয়েছে" else "Only up to 10 receipts can be attached."
+      }
       val dir = File(context.filesDir, "receipts").apply { mkdirs() }
       val stamp = System.currentTimeMillis()
-      val addedPaths = uris.mapIndexedNotNull { idx, uri ->
+      val addedPaths = toImport.mapIndexedNotNull { idx, uri ->
         runCatching {
           val dest = File(dir, "rcpt_${stamp}_${idx}.jpg")
           context.contentResolver.openInputStream(uri)?.use { input ->
@@ -404,20 +458,29 @@ fun TransactionEditorSheet(
         }.getOrNull()
       }
       if (addedPaths.isNotEmpty()) {
-        receiptPaths = (receiptPaths + addedPaths).distinct()
+        receiptPaths = (receiptPaths + addedPaths).distinct().take(10)
       }
     }
   }
   val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
-    if (success && pendingCameraFile != null) {
-      val path = pendingCameraFile!!.absolutePath
-      receiptPaths = (receiptPaths + path).distinct()
+    val savedPath = pendingCameraPath
+    pendingCameraPath = null
+    if (success && savedPath != null) {
+      val file = File(savedPath)
+      if (receiptPaths.size >= 10) {
+        errorText = if (isBn) "সর্বোচ্চ ১০টি রিসিপ্ট যোগ করা যাবে" else "Maximum 10 receipts allowed."
+        runCatching { file.delete() }
+      } else {
+        receiptPaths = (receiptPaths + file.absolutePath).distinct().take(10)
+      }
+    } else if (!success && savedPath != null) {
+      runCatching { File(savedPath).delete() }
     }
   }
   val cameraPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-    if (granted) {
+    if (granted && receiptPaths.size < 10) {
       val file = File(File(context.filesDir, "receipts").apply { mkdirs() }, "rcpt_${System.currentTimeMillis()}.jpg")
-      pendingCameraFile = file
+      pendingCameraPath = file.absolutePath
       val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
       cameraLauncher.launch(uri)
     }
@@ -428,7 +491,12 @@ fun TransactionEditorSheet(
       errorText = strings.createAccountFirst
       return
     }
-    val amtMinor = MoneyMath.parseToMinorUnits(amountText, srcCurrency.decimalPlaces)
+    val amtMinor = MoneyMath.parseToMinorUnits(
+      amountText,
+      srcCurrency.decimalPlaces,
+      srcCurrency.decimalSeparator,
+      srcCurrency.thousandSeparator,
+    )
     if (amtMinor == null || amtMinor <= 0L) {
       errorText = if (isBn) "সঠিক পরিমাণ লিখুন" else "Enter a valid positive amount."
       return
@@ -437,16 +505,49 @@ fun TransactionEditorSheet(
       errorText = if (isBn) "ভিন্ন গন্তব্য অ্যাকাউন্ট নির্বাচন করুন" else "Choose a different destination account."
       return
     }
-    val taxMinor = if (taxText.isBlank()) 0L else (MoneyMath.parseToMinorUnits(taxText, srcCurrency.decimalPlaces) ?: 0L)
-    val feeMinor = if (type == TransactionType.TRANSFER) (MoneyMath.parseToMinorUnits(feeText, srcCurrency.decimalPlaces) ?: 0L) else 0L
+    val taxMinor = if (taxText.isBlank()) {
+      0L
+    } else {
+      MoneyMath.parseToMinorUnits(
+        taxText,
+        srcCurrency.decimalPlaces,
+        srcCurrency.decimalSeparator,
+        srcCurrency.thousandSeparator,
+      ) ?: run {
+        errorText = if (isBn) "সঠিক ট্যাক্সের পরিমাণ লিখুন (০ বা তার বেশি)" else "Enter a valid non-negative tax amount."
+        return
+      }
+    }
+    val feeMinor = if (type == TransactionType.TRANSFER && feeText.isNotBlank()) {
+      MoneyMath.parseToMinorUnits(
+        feeText,
+        srcCurrency.decimalPlaces,
+        srcCurrency.decimalSeparator,
+        srcCurrency.thousandSeparator,
+      ) ?: run {
+        errorText = if (isBn) "সঠিক ট্রান্সফার ফি লিখুন (০ বা তার বেশি)" else "Enter a valid non-negative transfer fee."
+        return
+      }
+    } else 0L
     val destAmtMinor = if (isCrossCurrencyTransfer && destAccount != null) {
-      val dDec = state.currencyMap[destAccount.currencyId]?.decimalPlaces ?: 2
-      MoneyMath.parseToMinorUnits(destAmountText, dDec)
+      val destCur = state.currencyMap[destAccount.currencyId]
+      val dDec = destCur?.decimalPlaces ?: 2
+      MoneyMath.parseToMinorUnits(
+        destAmountText,
+        dDec,
+        destCur?.decimalSeparator ?: ".",
+        destCur?.thousandSeparator ?: ",",
+      )
     } else null
 
     val builtSplits = if (splitMode && (type == TransactionType.EXPENSE || type == TransactionType.INCOME)) {
       val parsed = splitDrafts.mapNotNull { d ->
-        val m = MoneyMath.parseToMinorUnits(d.amountText, srcCurrency.decimalPlaces) ?: return@mapNotNull null
+        val m = MoneyMath.parseToMinorUnits(
+          d.amountText,
+          srcCurrency.decimalPlaces,
+          srcCurrency.decimalSeparator,
+          srcCurrency.thousandSeparator,
+        ) ?: return@mapNotNull null
         if (m <= 0L) return@mapNotNull null
         TransactionSplitEntity(
           transactionId = editingId ?: "",
@@ -534,6 +635,11 @@ fun TransactionEditorSheet(
     },
   )
   val formScrollState = rememberScrollState()
+  LaunchedEffect(errorText) {
+    if (errorText != null) {
+      formScrollState.animateScrollTo(0)
+    }
+  }
   // Consume residual upward scroll/fling at the bottom edge to prevent bottom-edge bounce/jitter.
   val editorNestedScrollConnection = remember {
     object : NestedScrollConnection {
@@ -637,6 +743,21 @@ fun TransactionEditorSheet(
               Text(strings.createAccountFirst, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
               TextButton(onClick = onNeedAccount) { Text(strings.add) }
             }
+          }
+        }
+
+        errorText?.let { err ->
+          Surface(
+            color = MaterialTheme.colorScheme.errorContainer,
+            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Text(
+              text = err,
+              style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            )
           }
         }
 
@@ -785,11 +906,23 @@ fun TransactionEditorSheet(
               Text(if (splitMode) "${strings.splitLabel} ON" else strings.splitLabel, fontWeight = FontWeight.SemiBold)
             }
             if (splitMode) {
-              val totalMinor = MoneyMath.parseToMinorUnits(amountText, srcCurrency.decimalPlaces) ?: 0L
-              val splitSum = splitDrafts.sumOf { MoneyMath.parseToMinorUnits(it.amountText, srcCurrency.decimalPlaces) ?: 0L }
+              val totalMinor = MoneyMath.parseToMinorUnits(
+                amountText,
+                srcCurrency.decimalPlaces,
+                srcCurrency.decimalSeparator,
+                srcCurrency.thousandSeparator,
+              ) ?: 0L
+              val splitSum = splitDrafts.sumOf {
+                MoneyMath.parseToMinorUnits(
+                  it.amountText,
+                  srcCurrency.decimalPlaces,
+                  srcCurrency.decimalSeparator,
+                  srcCurrency.thousandSeparator,
+                ) ?: 0L
+              }
               val rem = totalMinor - splitSum
               Text(
-                "${strings.remaining}: ${MoneyMath.format(rem, srcCurrency.symbol, srcCurrency.decimalPlaces)}",
+                "${strings.remaining}: ${MoneyMath.format(rem, srcCurrency.symbol, srcCurrency.decimalPlaces, symbolBefore = srcCurrency.symbolBefore, thousandSeparator = srcCurrency.thousandSeparator, decimalSeparator = srcCurrency.decimalSeparator, useBengaliDigits = state.useBnDigits)}",
                 style = MaterialTheme.typography.labelSmall,
                 color = if (rem == 0L) colors.income else colors.expense,
               )
@@ -958,16 +1091,21 @@ fun TransactionEditorSheet(
             )
             FilledTonalIconButton(
               onClick = {
+                if (receiptPaths.size >= 10) {
+                  errorText = if (isBn) "সর্বোচ্চ ১০টি রিসিপ্ট যোগ করা যাবে" else "Maximum 10 receipts allowed."
+                  return@FilledTonalIconButton
+                }
                 val hasCam = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
                 if (hasCam) {
                   val file = File(File(context.filesDir, "receipts").apply { mkdirs() }, "rcpt_${System.currentTimeMillis()}.jpg")
-                  pendingCameraFile = file
+                  pendingCameraPath = file.absolutePath
                   val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
                   cameraLauncher.launch(uri)
                 } else {
                   cameraPermLauncher.launch(Manifest.permission.CAMERA)
                 }
               },
+              enabled = receiptPaths.size < 10,
               modifier = Modifier.size(48.dp).testTag("tx_camera_button"),
             ) {
               Icon(Icons.Rounded.PhotoCamera, contentDescription = strings.scanReceipt)
@@ -983,7 +1121,14 @@ fun TransactionEditorSheet(
             modifier = Modifier.fillMaxWidth(),
           ) {
             OutlinedButton(
-              onClick = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+              onClick = {
+                if (receiptPaths.size >= 10) {
+                  errorText = if (isBn) "সর্বোচ্চ ১০টি রিসিপ্ট যোগ করা যাবে" else "Maximum 10 receipts allowed."
+                } else {
+                  photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }
+              },
+              enabled = receiptPaths.size < 10,
               modifier = Modifier.heightIn(min = 48.dp).testTag("tx_gallery_button"),
             ) {
               Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -992,7 +1137,7 @@ fun TransactionEditorSheet(
                 if (receiptPaths.isEmpty()) {
                   if (isBn) "রিসিপ্ট যোগ করুন" else "Add receipts"
                 } else {
-                  if (isBn) "আরও যোগ (${receiptPaths.size})" else "Add more (${receiptPaths.size})"
+                  if (isBn) "আরও যোগ (${receiptPaths.size}/10)" else "Add more (${receiptPaths.size}/10)"
                 },
                 maxLines = 1,
               )
@@ -1005,39 +1150,49 @@ fun TransactionEditorSheet(
               modifier = Modifier.fillMaxWidth(),
             ) {
               itemsIndexed(receiptPaths, key = { _, path -> path }) { idx, path ->
-                Box(modifier = Modifier.size(84.dp)) {
-                  AsyncImage(
-                    model = File(path),
-                    contentDescription = if (isBn) "রিসিপ্ট ${idx + 1} বড় করে দেখুন" else "View receipt ${idx + 1}",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                      .size(76.dp)
-                      .align(Alignment.BottomStart)
-                      .clip(RoundedCornerShape(12.dp))
-                      .clickable { viewerIndex = idx }
-                      .testTag("tx_receipt_thumb_$idx"),
-                  )
-                  IconButton(
-                    onClick = {
-                      receiptPaths = receiptPaths.filterIndexed { i, _ -> i != idx }
-                    },
-                    modifier = Modifier
-                      .align(Alignment.TopEnd)
-                      .offset(x = 8.dp, y = (-8).dp)
-                      .testTag("tx_receipt_remove_$idx"),
-                  ) {
-                    Box(
-                      contentAlignment = Alignment.Center,
+                Surface(
+                  shape = RoundedCornerShape(14.dp),
+                  color = MaterialTheme.colorScheme.surfaceContainerLow,
+                  border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    MaterialTheme.colorScheme.outlineVariant,
+                  ),
+                  modifier = Modifier.width(88.dp),
+                ) {
+                  Column {
+                    AsyncImage(
+                      model = File(path),
+                      contentDescription = if (isBn) "রিসিপ্ট ${idx + 1} বড় করে দেখুন" else "View receipt ${idx + 1}",
+                      contentScale = ContentScale.Crop,
                       modifier = Modifier
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.72f)),
+                        .fillMaxWidth()
+                        .height(74.dp)
+                        .clickable { viewerIndex = idx }
+                        .testTag("tx_receipt_thumb_$idx"),
+                    )
+                    Row(
+                      modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clickable {
+                          receiptPaths = receiptPaths.filterIndexed { i, _ -> i != idx }
+                        }
+                        .testTag("tx_receipt_remove_$idx"),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.Center,
                     ) {
                       Icon(
-                        imageVector = Icons.Rounded.Close,
+                        imageVector = Icons.Rounded.DeleteOutline,
                         contentDescription = if (isBn) "রিসিপ্ট সরান" else "Remove receipt",
-                        tint = Color.White,
-                        modifier = Modifier.size(14.dp),
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(16.dp),
+                      )
+                      Spacer(Modifier.width(4.dp))
+                      Text(
+                        text = if (isBn) "সরান" else "Remove",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                        maxLines = 1,
                       )
                     }
                   }
@@ -1191,7 +1346,7 @@ fun TransactionEditorSheet(
       ) {
         if (editingId != null && onDelete != null) {
           FilledTonalButton(
-            onClick = { onDelete(editingId!!); onDismiss() },
+            onClick = { confirmDeleteDialog = true },
             shape = RoundedCornerShape(50),
             colors = ButtonDefaults.filledTonalButtonColors(
               containerColor = colors.expenseContainer,
@@ -1451,21 +1606,17 @@ fun TransactionEditorSheet(
     )
   }
 
-  // Date Picker
+  // Date Picker (UTC-safe local calendar mapping)
   if (showDatePicker) {
-    val pickerState = rememberDatePickerState(initialSelectedDateMillis = dateMillis)
+    val pickerState = rememberDatePickerState(
+      initialSelectedDateMillis = DateUtils.localMillisToUtcDatePickerMillis(dateMillis),
+    )
     DatePickerDialog(
       onDismissRequest = { showDatePicker = false },
       confirmButton = {
         TextButton(onClick = {
           pickerState.selectedDateMillis?.let { chosen ->
-            val oldCal = Calendar.getInstance().apply { timeInMillis = dateMillis }
-            val newCal = Calendar.getInstance().apply {
-              timeInMillis = chosen
-              set(Calendar.HOUR_OF_DAY, oldCal.get(Calendar.HOUR_OF_DAY))
-              set(Calendar.MINUTE, oldCal.get(Calendar.MINUTE))
-            }
-            dateMillis = newCal.timeInMillis
+            dateMillis = DateUtils.utcDateMillisPreservingTime(chosen, dateMillis)
           }
           showDatePicker = false
         }) { Text(strings.confirm) }
@@ -1483,7 +1634,16 @@ fun TransactionEditorSheet(
     AlertDialog(
       onDismissRequest = { showTimePicker = false },
       title = { Text(if (isBn) "সময় নির্বাচন" else "Select Time") },
-      text = { TimePicker(state = tpState) },
+      text = {
+        Box(
+          modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState()),
+          contentAlignment = Alignment.Center,
+        ) {
+          TimePicker(state = tpState)
+        }
+      },
       confirmButton = {
         TextButton(onClick = {
           val updated = Calendar.getInstance().apply {
@@ -1533,6 +1693,43 @@ fun TransactionEditorSheet(
           modifier = Modifier.heightIn(min = 48.dp).testTag("tx_discard_keep_button"),
         ) {
           Text(if (isBn) "থাকুন" else "Keep editing")
+        }
+      },
+    )
+  }
+
+  if (confirmDeleteDialog && editingId != null && onDelete != null) {
+    AlertDialog(
+      onDismissRequest = { confirmDeleteDialog = false },
+      title = { Text(strings.delete) },
+      text = {
+        Text(
+          if (isBn) "এই লেনদেনটি ট্র্যাশে সরাবেন? পরে ট্র্যাশ থেকে পুনরুদ্ধার করা যাবে।"
+          else "Move this transaction to Trash? You can restore it anytime."
+        )
+      },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            val targetId = editingId
+            confirmDeleteDialog = false
+            if (targetId != null) {
+              onDelete(targetId)
+              onDismiss()
+            }
+          },
+          colors = ButtonDefaults.textButtonColors(contentColor = colors.expense),
+          modifier = Modifier.heightIn(min = 48.dp).testTag("tx_delete_confirm_button"),
+        ) {
+          Text(strings.delete)
+        }
+      },
+      dismissButton = {
+        TextButton(
+          onClick = { confirmDeleteDialog = false },
+          modifier = Modifier.heightIn(min = 48.dp),
+        ) {
+          Text(strings.cancel)
         }
       },
     )

@@ -19,18 +19,34 @@ object MoneyMath {
   }
 
   /**
-   * Parses a user-entered monetary string (supports English and Bengali digits, ignores grouping commas)
+   * Parses a user-entered monetary string (supports English and Bengali digits, respects custom separators)
    * into exact integer minor units. Returns null if invalid or exceeds precision bounds.
    */
-  fun parseToMinorUnits(rawInput: String, decimalPlaces: Int = 2): Long? {
-    val normalized = normalizeDigits(rawInput.trim())
-      .replace(",", "")
+  fun parseToMinorUnits(
+    rawInput: String,
+    decimalPlaces: Int = 2,
+    decimalSeparator: String = ".",
+    thousandSeparator: String = ",",
+  ): Long? {
+    var normalized = normalizeDigits(rawInput.trim())
       .replace(" ", "")
       .replace("৳", "")
       .replace("$", "")
       .replace("€", "")
       .replace("£", "")
       .replace("₹", "")
+    if (thousandSeparator.isNotEmpty() && thousandSeparator != decimalSeparator) {
+      normalized = normalized.replace(thousandSeparator, "")
+    }
+    if (decimalSeparator == ",") {
+      // Allow dot only if used as decimal fallback when comma isn't present, otherwise convert decimal comma to dot
+      normalized = if (normalized.contains(",")) normalized.replace(",", ".") else normalized
+    } else {
+      if (decimalSeparator.isNotEmpty() && decimalSeparator != ".") {
+        normalized = normalized.replace(decimalSeparator, ".")
+      }
+      normalized = normalized.replace(",", "")
+    }
     if (normalized.isEmpty()) return null
     val bd = try {
       BigDecimal(normalized)
@@ -48,7 +64,12 @@ object MoneyMath {
   }
 
   fun parsePositiveRate(rawInput: String): BigDecimal? {
-    val normalized = normalizeDigits(rawInput.trim()).replace(",", "")
+    val trimmed = normalizeDigits(rawInput.trim()).replace(" ", "")
+    val normalized = if (trimmed.contains(',') && !trimmed.contains('.') && trimmed.count { it == ',' } == 1) {
+      trimmed.replace(',', '.')
+    } else {
+      trimmed.replace(",", "")
+    }
     val bd = try {
       BigDecimal(normalized)
     } catch (_: NumberFormatException) {

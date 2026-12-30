@@ -101,11 +101,50 @@ class ExpenseRepository(val db: ExpenseDatabase) {
   // ---- Currency ----
   suspend fun saveCurrency(currency: CurrencyEntity, makeBase: Boolean = false) {
     db.withTransaction {
+      val prevSettings = db.settingsDao().getSettings() ?: AppSettingsEntity()
+      val oldBaseId = prevSettings.baseCurrencyId
       db.currencyDao().upsert(currency)
       if (makeBase) {
         db.currencyDao().setBaseCurrency(currency.id)
-        val settings = db.settingsDao().getSettings() ?: AppSettingsEntity()
-        db.settingsDao().upsert(settings.copy(baseCurrencyId = currency.id, updatedAt = System.currentTimeMillis()))
+        db.settingsDao().upsert(prevSettings.copy(baseCurrencyId = currency.id, updatedAt = System.currentTimeMillis()))
+        if (oldBaseId != currency.id) {
+          val allCurrencies = db.currencyDao().getAll().associateBy { it.id } + (currency.id to currency)
+          val allRates = db.currencyDao().getAllRates()
+          val txs = db.transactionDao().getAll().filter { it.deletedAt == null }
+          val updatedTxs = txs.mapNotNull { tx ->
+            val srcCur = allCurrencies[tx.currencyId]
+            val resolvedRate = when {
+              tx.currencyId == currency.id -> "1"
+              else -> AnalyticsCalculator.resolveRate(tx.currencyId, currency.id, allRates, oldBaseId)
+                ?: run {
+                  val txRateToOld = MoneyMath.parsePositiveRate(tx.exchangeRate)
+                  val oldToNew = AnalyticsCalculator.resolveRate(oldBaseId, currency.id, allRates, currency.id)
+                    ?.let { MoneyMath.parsePositiveRate(it) }
+                  if (tx.currencyId != oldBaseId && txRateToOld != null && oldToNew != null) {
+                    txRateToOld.multiply(oldToNew).setScale(6, java.math.RoundingMode.HALF_EVEN).stripTrailingZeros().toPlainString()
+                  } else null
+                }
+            }
+            val newBaseAmt = when {
+              tx.currencyId == currency.id -> tx.amountMinor
+              resolvedRate != null && srcCur != null -> MoneyMath.convertMinorUnits(tx.amountMinor, srcCur.decimalPlaces, currency.decimalPlaces, resolvedRate)
+              else -> {
+                val oldToNew = AnalyticsCalculator.resolveRate(oldBaseId, currency.id, allRates, currency.id)
+                val oldBaseCur = allCurrencies[oldBaseId]
+                if (oldToNew != null && oldBaseCur != null) {
+                  MoneyMath.convertMinorUnits(tx.baseAmountMinor, oldBaseCur.decimalPlaces, currency.decimalPlaces, oldToNew)
+                } else tx.baseAmountMinor
+              }
+            }
+            val finalRate = resolvedRate ?: tx.exchangeRate
+            if (newBaseAmt != tx.baseAmountMinor || finalRate != tx.exchangeRate) {
+              tx.copy(exchangeRate = finalRate, baseAmountMinor = newBaseAmt)
+            } else null
+          }
+          if (updatedTxs.isNotEmpty()) {
+            db.transactionDao().upsertAll(updatedTxs)
+          }
+        }
       }
       logAudit("UPSERT", "CURRENCY", currency.id, "Saved currency ${currency.code} (${currency.symbol})")
     }
@@ -121,13 +160,22 @@ class ExpenseRepository(val db: ExpenseDatabase) {
 
   suspend fun getRateToBase(fromCurrencyId: String, baseCurrencyId: String): String {
     if (fromCurrencyId == baseCurrencyId) return "1"
-    return db.currencyDao().getLatestRate(fromCurrencyId, baseCurrencyId)?.rate ?: "1"
+    val rates = db.currencyDao().getAllRates()
+    return AnalyticsCalculator.resolveRate(fromCurrencyId, baseCurrencyId, rates, baseCurrencyId) ?: "1"
   }
 
   // ---- Accounts ----
-  suspend fun saveAccount(account: AccountEntity) {
-    db.withTransaction {
+  suspend fun saveAccount(account: AccountEntity): Result<Unit> {
+    return db.withTransaction {
       val existing = db.accountDao().getById(account.id)
+      if (existing != null && existing.currencyId != account.currencyId) {
+        val txCount = db.accountDao().countTransactionsForAccount(account.id)
+        if (txCount > 0) {
+          return@withTransaction Result.failure(
+            IllegalStateException("Cannot change currency on an account that already has transactions.")
+          )
+        }
+      }
       val toSave = if (existing == null) {
         val nextFrontOrder = (db.accountDao().getMinActiveSortOrder() ?: 1) - 1
         account.copy(sortOrder = nextFrontOrder, updatedAt = System.currentTimeMillis())
@@ -136,6 +184,7 @@ class ExpenseRepository(val db: ExpenseDatabase) {
       }
       db.accountDao().upsert(toSave)
       logAudit("UPSERT", "ACCOUNT", account.id, "Saved account ${account.name}")
+      Result.success(Unit)
     }
   }
 
@@ -350,7 +399,11 @@ class ExpenseRepository(val db: ExpenseDatabase) {
       }
 
       val txId = id ?: newId()
-      val destAccForRate = if (type == TransactionType.TRANSFER) db.accountDao().getById(destinationAccountId!!) else null
+      val transferDestId = if (type == TransactionType.TRANSFER) {
+        destinationAccountId?.takeIf { it.isNotBlank() }
+          ?: return@withTransaction Result.failure(IllegalArgumentException("Select a different destination account for transfers."))
+      } else null
+      val destAccForRate = transferDestId?.let { db.accountDao().getById(it) }
       val destAmt = if (type == TransactionType.TRANSFER) {
         destinationAmountMinor ?: if (destAccForRate != null && destAccForRate.currencyId != sourceAccount.currencyId) {
           val destCur = db.currencyDao().getById(destAccForRate.currencyId)
@@ -407,13 +460,14 @@ class ExpenseRepository(val db: ExpenseDatabase) {
           entries.add(LedgerEntryEntity(transactionId = txId, accountId = accountId, signedAmountMinor = -amountMinor, currencyId = sourceAccount.currencyId, entryType = EntryType.DEBIT.name, memo = tx.description))
         }
         TransactionType.TRANSFER -> {
-          val destAcc = db.accountDao().getById(destinationAccountId!!)
+          val destAcc = transferDestId?.let { db.accountDao().getById(it) }
             ?: return@withTransaction Result.failure(IllegalArgumentException("Destination account not found."))
+          val resolvedDestAmt = destAmt ?: amountMinor
           entries.add(LedgerEntryEntity(transactionId = txId, accountId = accountId, signedAmountMinor = -amountMinor, currencyId = sourceAccount.currencyId, entryType = EntryType.DEBIT.name, memo = "Transfer out"))
           if (feeMinor > 0L) {
             entries.add(LedgerEntryEntity(transactionId = txId, accountId = accountId, signedAmountMinor = -feeMinor, currencyId = sourceAccount.currencyId, entryType = EntryType.DEBIT.name, memo = "Transfer fee"))
           }
-          entries.add(LedgerEntryEntity(transactionId = txId, accountId = destAcc.id, signedAmountMinor = destAmt!!, currencyId = destAcc.currencyId, entryType = EntryType.CREDIT.name, memo = "Transfer in"))
+          entries.add(LedgerEntryEntity(transactionId = txId, accountId = destAcc.id, signedAmountMinor = resolvedDestAmt, currencyId = destAcc.currencyId, entryType = EntryType.CREDIT.name, memo = "Transfer in"))
         }
         TransactionType.ADJUSTMENT, TransactionType.DEBT_PRINCIPAL -> {
           // Caller should use reconcileAccountBalance or debt methods; default credits account
@@ -669,11 +723,33 @@ class ExpenseRepository(val db: ExpenseDatabase) {
     }
   }
 
-  suspend fun permanentlyDeleteTransaction(transactionId: String) {
+  suspend fun permanentlyDeleteTransaction(transactionId: String, receiptsDir: java.io.File? = null) {
+    val attachmentPaths = mutableListOf<String>()
     db.withTransaction {
+      attachmentPaths.addAll(db.transactionDao().getAttachmentsForTransaction(transactionId).map { it.filePath })
       db.transactionDao().hardDelete(transactionId)
       logAudit("HARD_DELETE", "TRANSACTION", transactionId, "Permanently deleted transaction")
     }
+    attachmentPaths.distinct().forEach { path ->
+      cleanupOrphanedReceiptFile(path, receiptsDir)
+    }
+  }
+
+  suspend fun emptyTrash(receiptsDir: java.io.File? = null): Int {
+    val attachmentPaths = mutableListOf<String>()
+    val deletedIds = db.transactionDao().getAll().filter { it.deletedAt != null }.map { it.id }
+    if (deletedIds.isEmpty()) return 0
+    db.withTransaction {
+      deletedIds.forEach { txId ->
+        attachmentPaths.addAll(db.transactionDao().getAttachmentsForTransaction(txId).map { it.filePath })
+        db.transactionDao().hardDelete(txId)
+      }
+      logAudit("EMPTY_TRASH", "TRANSACTION", "TRASH", "Permanently deleted ${deletedIds.size} trashed transactions")
+    }
+    attachmentPaths.distinct().forEach { path ->
+      cleanupOrphanedReceiptFile(path, receiptsDir)
+    }
+    return deletedIds.size
   }
 
   // ---- Budgets ----
@@ -751,6 +827,13 @@ class ExpenseRepository(val db: ExpenseDatabase) {
     }
   }
 
+  suspend fun deleteGoal(goalId: String) {
+    db.withTransaction {
+      db.planningDao().deleteGoal(goalId)
+      logAudit("DELETE", "SAVINGS_GOAL", goalId, "Deleted savings goal")
+    }
+  }
+
   /**
    * Savings contribution/withdrawal is an allocation, NOT new income.
    * Optionally records an account transfer if source/destination accounts are specified.
@@ -765,6 +848,9 @@ class ExpenseRepository(val db: ExpenseDatabase) {
     return db.withTransaction {
       val goal = db.planningDao().getGoalById(goalId)
         ?: return@withTransaction Result.failure(IllegalArgumentException("Goal not found."))
+      if (isWithdrawal && amountMinor > goal.currentMinor) {
+        return@withTransaction Result.failure(IllegalArgumentException("Withdrawal exceeds current saved balance."))
+      }
       val signed = if (isWithdrawal) -amountMinor else amountMinor
       val newTotal = (goal.currentMinor + signed).coerceAtLeast(0L)
       db.planningDao().upsertContribution(
@@ -787,6 +873,13 @@ class ExpenseRepository(val db: ExpenseDatabase) {
     db.withTransaction {
       db.planningDao().upsertDebt(debt.copy(updatedAt = System.currentTimeMillis()))
       logAudit("UPSERT", "DEBT", debt.id, "Saved ${debt.debtType} with ${debt.counterpartyName}")
+    }
+  }
+
+  suspend fun deleteDebt(debtId: String) {
+    db.withTransaction {
+      db.planningDao().deleteDebt(debtId)
+      logAudit("DELETE", "DEBT", debtId, "Deleted debt record")
     }
   }
 

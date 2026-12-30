@@ -2,7 +2,9 @@ package com.example.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -27,8 +29,10 @@ fun CalculatorDialog(
 ) {
   val strings = LocalStrings.current
   var expression by remember { mutableStateOf(initialValue.ifBlank { "" }) }
-  val livePreview = remember(expression) {
-    if (expression.isBlank()) "" else CalculatorEvaluator.formatResult(expression) ?: "Error"
+  var showInvalidError by remember { mutableStateOf(false) }
+  val errorLabel = if (strings.isBn) "ত্রুটি" else "Error"
+  val livePreview = remember(expression, errorLabel) {
+    if (expression.isBlank()) "" else CalculatorEvaluator.formatResult(expression) ?: errorLabel
   }
 
   Dialog(onDismissRequest = onDismiss) {
@@ -38,7 +42,12 @@ fun CalculatorDialog(
       tonalElevation = 6.dp,
       modifier = Modifier.fillMaxWidth().testTag("calculator_dialog"),
     ) {
-      Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      Column(
+        modifier = Modifier
+          .verticalScroll(rememberScrollState())
+          .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
         Text(strings.calculatorTitle, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
 
         Surface(
@@ -60,7 +69,14 @@ fun CalculatorDialog(
               Text(
                 text = "= $livePreview",
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (livePreview == "Error") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                color = if (livePreview == errorLabel) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+              )
+            }
+            if (showInvalidError) {
+              Text(
+                text = if (strings.isBn) "সঠিক হিসাব লিখুন" else "Please enter a valid expression",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error,
               )
             }
           }
@@ -94,11 +110,13 @@ fun CalculatorDialog(
               }
               Surface(
                 onClick = {
+                  showInvalidError = false
                   when (key) {
                     "C" -> expression = ""
                     "⌫" -> if (expression.isNotEmpty()) expression = expression.dropLast(1)
                     "=" -> {
                       CalculatorEvaluator.formatResult(expression)?.let { expression = it }
+                        ?: run { showInvalidError = true }
                     }
                     else -> expression += key
                   }
@@ -121,9 +139,17 @@ fun CalculatorDialog(
           }
           Button(
             onClick = {
-              val res = CalculatorEvaluator.formatResult(expression) ?: expression
-              if (res.isNotBlank() && res != "Error") onApply(res)
-              onDismiss()
+              if (expression.isBlank()) {
+                onDismiss()
+                return@Button
+              }
+              val res = CalculatorEvaluator.formatResult(expression)
+              if (res == null || res == "Error") {
+                showInvalidError = true
+              } else {
+                onApply(res)
+                onDismiss()
+              }
             },
             modifier = Modifier.weight(1f).testTag("calculator_apply_button"),
           ) {

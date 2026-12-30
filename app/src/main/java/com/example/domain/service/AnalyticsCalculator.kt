@@ -4,6 +4,7 @@ import com.example.data.local.AccountEntity
 import com.example.data.local.BudgetEntity
 import com.example.data.local.CategoryEntity
 import com.example.data.local.CurrencyEntity
+import com.example.data.local.CurrencyRateEntity
 import com.example.data.local.LedgerEntryEntity
 import com.example.data.local.TransactionEntity
 import com.example.data.local.TransactionSplitEntity
@@ -86,6 +87,73 @@ object AnalyticsCalculator {
     return sums
   }
 
+  private fun resolveDirectOrInverse(
+    fromId: String,
+    toId: String,
+    latestRateLookup: (fromId: String, toId: String) -> String?,
+  ): java.math.BigDecimal? {
+    if (fromId == toId) return java.math.BigDecimal.ONE
+    latestRateLookup(fromId, toId)?.let { raw ->
+      MoneyMath.parsePositiveRate(raw)?.let { return it }
+    }
+    latestRateLookup(toId, fromId)?.let { revRaw ->
+      MoneyMath.parsePositiveRate(revRaw)?.let { bd ->
+        if (bd > java.math.BigDecimal.ZERO) {
+          return java.math.BigDecimal.ONE.divide(bd, 16, java.math.RoundingMode.HALF_EVEN).stripTrailingZeros()
+        }
+      }
+    }
+    return null
+  }
+
+  /**
+   * Resolves an FX rate from [fromId] to [toId], checking direct rate, inverse rate,
+   * and triangulation through [baseCurrencyId] (or any available bridge currency).
+   */
+  fun resolveRate(
+    fromId: String,
+    toId: String,
+    baseCurrencyId: String? = null,
+    latestRateLookup: (fromId: String, toId: String) -> String?,
+  ): String? {
+    if (fromId == toId) return "1"
+    resolveDirectOrInverse(fromId, toId, latestRateLookup)?.let {
+      return it.setScale(6, java.math.RoundingMode.HALF_EVEN).stripTrailingZeros().toPlainString()
+    }
+    if (!baseCurrencyId.isNullOrBlank() && baseCurrencyId != fromId && baseCurrencyId != toId) {
+      val leg1 = resolveDirectOrInverse(fromId, baseCurrencyId, latestRateLookup)
+      val leg2 = resolveDirectOrInverse(baseCurrencyId, toId, latestRateLookup)
+      if (leg1 != null && leg2 != null) {
+        return leg1.multiply(leg2).setScale(6, java.math.RoundingMode.HALF_EVEN).stripTrailingZeros().toPlainString()
+      }
+    }
+    return null
+  }
+
+  fun resolveRate(
+    fromId: String,
+    toId: String,
+    rates: List<CurrencyRateEntity>,
+    baseCurrencyId: String? = null,
+  ): String? {
+    if (fromId == toId) return "1"
+    val ordered = rates.sortedByDescending { it.effectiveDate }
+    val lookup: (String, String) -> String? = { f, t ->
+      ordered.firstOrNull { it.fromCurrencyId == f && it.toCurrencyId == t }?.rate
+    }
+    resolveRate(fromId, toId, baseCurrencyId, lookup)?.let { return it }
+    val bridges = ordered.flatMap { listOf(it.fromCurrencyId, it.toCurrencyId) }.distinct()
+    for (bridge in bridges) {
+      if (bridge == fromId || bridge == toId) continue
+      val leg1 = resolveDirectOrInverse(fromId, bridge, lookup)
+      val leg2 = resolveDirectOrInverse(bridge, toId, lookup)
+      if (leg1 != null && leg2 != null) {
+        return leg1.multiply(leg2).setScale(6, java.math.RoundingMode.HALF_EVEN).stripTrailingZeros().toPlainString()
+      }
+    }
+    return null
+  }
+
   fun computeTotalNetWorthBase(
     accounts: List<AccountEntity>,
     balances: Map<String, Long>,
@@ -101,7 +169,7 @@ object AnalyticsCalculator {
         total += bal
       } else {
         val fromCur = currencies[acc.currencyId] ?: continue
-        val rate = latestRateLookup(acc.currencyId, baseCurrency.id) ?: "1"
+        val rate = resolveRate(acc.currencyId, baseCurrency.id, baseCurrency.id, latestRateLookup) ?: "1"
         total += MoneyMath.convertMinorUnits(bal, fromCur.decimalPlaces, baseCurrency.decimalPlaces, rate)
       }
     }
@@ -263,19 +331,11 @@ object AnalyticsCalculator {
       val baseId = baseCurrency?.id
       val baseAmt = if (rawMinor == tx.amountMinor) tx.baseAmountMinor else splitBaseAmountMinor(tx, rawMinor, currencies, baseCurrency)
       if (baseId == null || budgetCurrencyId == baseId) return baseAmt
-      val direct = latestRateLookup(baseId, budgetCurrencyId)
       val bCur = currencies[budgetCurrencyId] ?: return baseAmt
       val fromDec = baseCurrency.decimalPlaces
-      if (direct != null) {
-        return MoneyMath.convertMinorUnits(baseAmt, fromDec, bCur.decimalPlaces, direct)
-      }
-      val inverseRate = latestRateLookup(budgetCurrencyId, baseId)
-      if (inverseRate != null) {
-        val bd = MoneyMath.parsePositiveRate(inverseRate)
-        if (bd != null && bd > java.math.BigDecimal.ZERO) {
-          val inv = java.math.BigDecimal.ONE.divide(bd, 6, java.math.RoundingMode.HALF_EVEN).toPlainString()
-          return MoneyMath.convertMinorUnits(baseAmt, fromDec, bCur.decimalPlaces, inv)
-        }
+      val directOrInverse = resolveRate(baseId, budgetCurrencyId, baseId, latestRateLookup)
+      if (directOrInverse != null) {
+        return MoneyMath.convertMinorUnits(baseAmt, fromDec, bCur.decimalPlaces, directOrInverse)
       }
       return baseAmt
     }
@@ -495,7 +555,7 @@ object AnalyticsCalculator {
                 }
                 else -> {
                   val fromDec = currencies[e.currencyId]?.decimalPlaces ?: baseCurrency.decimalPlaces
-                  val rate = latestRateLookup(e.currencyId, baseCurrency.id) ?: "1"
+                  val rate = resolveRate(e.currencyId, baseCurrency.id, baseCurrency.id, latestRateLookup) ?: "1"
                   MoneyMath.convertMinorUnits(e.signedAmountMinor, fromDec, baseCurrency.decimalPlaces, rate)
                 }
               }

@@ -4,7 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
@@ -18,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import com.example.core.localization.LocalStrings
 import com.example.data.local.LookupItemEntity
 import com.example.data.local.TagEntity
+import com.example.ui.components.EmptyStateView
 import com.example.ui.components.MiuiCard
 import com.example.ui.state.MainUiState
 
@@ -35,7 +38,10 @@ fun LookupManagerScreen(
 ) {
   val strings = LocalStrings.current
   var newItemName by remember { mutableStateOf("") }
+  var addError by remember { mutableStateOf<String?>(null) }
   var editingItem by remember { mutableStateOf<LookupItemEntity?>(null) }
+  var pendingDeleteTag by remember { mutableStateOf<TagEntity?>(null) }
+  var pendingDeleteLookup by remember { mutableStateOf<LookupItemEntity?>(null) }
 
   val isTagMode = lookupType == "TAG"
   val lookupList = remember(state.lookupItems, lookupType) {
@@ -52,35 +58,58 @@ fun LookupManagerScreen(
         .padding(horizontal = 16.dp, vertical = 10.dp),
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(
-          value = newItemName,
-          onValueChange = { newItemName = it },
-          placeholder = { Text(if (state.isBn) "নতুন নাম লিখুন..." else "Add new $title item...") },
-          singleLine = true,
-          shape = RoundedCornerShape(12.dp),
-          modifier = Modifier.weight(1f).testTag("lookup_input"),
-        )
-        Button(
-          onClick = {
-            val clean = newItemName.trim()
-            if (clean.isNotEmpty()) {
-              if (isTagMode) {
-                onSaveTag(clean)
+      Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+          OutlinedTextField(
+            value = newItemName,
+            onValueChange = { newItemName = it; addError = null },
+            placeholder = { Text(if (state.isBn) "নতুন নাম লিখুন..." else "Add new $title item...") },
+            isError = addError != null,
+            singleLine = true,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.weight(1f).testTag("lookup_input"),
+          )
+          Button(
+            onClick = {
+              val clean = newItemName.trim()
+              if (clean.isEmpty()) {
+                addError = if (state.isBn) "অনুগ্রহ করে একটি নাম লিখুন।" else "Please enter a name."
               } else {
-                onSaveLookup(LookupItemEntity(type = lookupType, name = clean, sortOrder = lookupList.size + 1))
+                addError = null
+                if (isTagMode) {
+                  onSaveTag(clean)
+                } else {
+                  onSaveLookup(LookupItemEntity(type = lookupType, name = clean, sortOrder = lookupList.size + 1))
+                }
+                newItemName = ""
               }
-              newItemName = ""
-            }
-          },
-          shape = RoundedCornerShape(12.dp),
-          modifier = Modifier.heightIn(min = 52.dp).testTag("lookup_add_button"),
-        ) {
-          Icon(Icons.Rounded.Add, contentDescription = strings.add)
+            },
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.heightIn(min = 52.dp).testTag("lookup_add_button"),
+          ) {
+            Icon(Icons.Rounded.Add, contentDescription = strings.add)
+          }
+        }
+        addError?.let { msg ->
+          Text(
+            text = msg,
+            color = MaterialTheme.colorScheme.error,
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(start = 4.dp),
+          )
         }
       }
 
-      LazyColumn(
+      val isEmpty = if (isTagMode) tagList.isEmpty() else lookupList.isEmpty()
+      if (isEmpty) {
+        Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+          EmptyStateView(
+            icon = if (isTagMode) Icons.Rounded.Tag else Icons.Rounded.ListAlt,
+            title = if (state.isBn) "কোনো তালিকা আইটেম নেই" else "No items yet",
+            subtitle = if (state.isBn) "উপরের বক্সে নাম লিখে নতুন আইটেম যোগ করুন।" else "Enter a name above to add your first item.",
+          )
+        }
+      } else LazyColumn(
         modifier = Modifier.weight(1f),
         verticalArrangement = Arrangement.spacedBy(6.dp),
         contentPadding = PaddingValues(bottom = 24.dp),
@@ -92,7 +121,7 @@ fun LookupManagerScreen(
                 Icon(Icons.Rounded.Tag, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(10.dp))
                 Text(tag.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                IconButton(onClick = { onDeleteTag(tag.id) }) {
+                IconButton(onClick = { pendingDeleteTag = tag }) {
                   Icon(Icons.Rounded.DeleteOutline, contentDescription = strings.delete, tint = MaterialTheme.colorScheme.error)
                 }
               }
@@ -121,7 +150,7 @@ fun LookupManagerScreen(
                     contentDescription = if (item.isActive) strings.archived else strings.active,
                   )
                 }
-                IconButton(onClick = { onDeleteLookup(item.id) }) {
+                IconButton(onClick = { pendingDeleteLookup = item }) {
                   Icon(Icons.Rounded.DeleteOutline, contentDescription = strings.delete, tint = MaterialTheme.colorScheme.error)
                 }
               }
@@ -134,26 +163,79 @@ fun LookupManagerScreen(
 
   editingItem?.let { item ->
     var editedName by remember(item.id) { mutableStateOf(item.name) }
+    var editError by remember(item.id) { mutableStateOf<String?>(null) }
     AlertDialog(
       onDismissRequest = { editingItem = null },
       title = { Text(strings.edit) },
       text = {
-        OutlinedTextField(
-          value = editedName,
-          onValueChange = { editedName = it },
-          singleLine = true,
-          modifier = Modifier.fillMaxWidth(),
-        )
+        Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+          OutlinedTextField(
+            value = editedName,
+            onValueChange = { editedName = it; editError = null },
+            isError = editError != null,
+            supportingText = editError?.let { msg -> { Text(msg) } },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+          )
+        }
       },
       confirmButton = {
         Button(onClick = {
           val clean = editedName.trim()
-          if (clean.isNotEmpty()) onSaveLookup(item.copy(name = clean))
+          if (clean.isEmpty()) {
+            editError = if (state.isBn) "নাম খালি রাখা যাবে না।" else "Name cannot be empty."
+            return@Button
+          }
+          onSaveLookup(item.copy(name = clean))
           editingItem = null
         }) { Text(strings.save) }
       },
       dismissButton = {
         TextButton(onClick = { editingItem = null }) { Text(strings.cancel) }
+      },
+    )
+  }
+
+  pendingDeleteTag?.let { tag ->
+    AlertDialog(
+      onDismissRequest = { pendingDeleteTag = null },
+      title = { Text(strings.delete) },
+      text = {
+        Text(
+          if (state.isBn) "\"${tag.name}\" ট্যাগটি মুছে ফেলতে চান?"
+          else "Delete tag \"${tag.name}\"?",
+        )
+      },
+      confirmButton = {
+        TextButton(
+          onClick = { onDeleteTag(tag.id); pendingDeleteTag = null },
+          colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+        ) { Text(strings.delete) }
+      },
+      dismissButton = {
+        TextButton(onClick = { pendingDeleteTag = null }) { Text(strings.cancel) }
+      },
+    )
+  }
+
+  pendingDeleteLookup?.let { item ->
+    AlertDialog(
+      onDismissRequest = { pendingDeleteLookup = null },
+      title = { Text(strings.delete) },
+      text = {
+        Text(
+          if (state.isBn) "\"${item.name}\" মুছে ফেলতে চান?"
+          else "Delete \"${item.name}\"?",
+        )
+      },
+      confirmButton = {
+        TextButton(
+          onClick = { onDeleteLookup(item.id); pendingDeleteLookup = null },
+          colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+        ) { Text(strings.delete) }
+      },
+      dismissButton = {
+        TextButton(onClick = { pendingDeleteLookup = null }) { Text(strings.cancel) }
       },
     )
   }

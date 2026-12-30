@@ -21,9 +21,10 @@ All downloads use the same app identity (`com.tufaful.expensemanager`), require 
 
 ## 2. Google Play Data Safety & Permissions Disclosures
 
-When submitting your app in **Google Play Console → App Content**, use these exact answers so your listing matches the app's real behavior:
+When submitting your app in **Google Play Console → App Content**, use these exact answers so your listing matches the app's real behavior (for the full step-by-step Play Store checklist in Bengali, see the [Google Play Store Publishing Guide](PLAY_STORE_PUBLISHING_GUIDE.md)):
 
 - **App Title:** `Expense Manager` (15 characters, Play policy compliant)
+- **Privacy Policy URL (after enabling GitHub Pages on `/docs`):** `https://tufaful.github.io/Expense-Manager/privacy-policy.html` (source: [PRIVACY_POLICY.md](../../PRIVACY_POLICY.md))
 - **Does the app collect or share user data?** **No.** The app has no `INTERNET` permission, no ads, and no analytics; your financial data, receipts, and backups stay strictly on your device.
 - **Permissions You May Request From Users:**
   - `CAMERA` (optional, on demand): Only when you tap to take a receipt photo.

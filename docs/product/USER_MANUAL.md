@@ -16,8 +16,8 @@ This guide walks you through everything you need to get started and manage your 
   - Tap **Filters** in Reports to open the 3-step drawer (**Date → Account → More**).
   - Tap any Summary card (*Income*, *Expense*, *Avg Daily Spend*, *Net Cash Flow*, *Highest Expense Day*) or any row in **Groups** (Category, Subcategory, Account, Day, Week, Month, Payee, Payment Method, Status) to automatically view matching transactions.
   - Tap any transaction row in that list to open its editor directly.
-  - Export complete **CSV**, **Excel (`.xlsx`)**, or **PDF** reports—or print straight from your phone—with Summary KPIs, Grouped Breakdowns, and all 26 transaction columns including splits.
-- **Undo Mistakes & Recover From Trash:** Deleted transactions move to Trash instead of disappearing right away. Tap **Undo** on the message bar or open the Trash icon in Ledger to restore items (with their original balance signs intact) or delete them permanently.
+  - Export complete **CSV**, **Excel (`.xlsx`)**, or **PDF** reports (automatically matching English or বাংলা)—or print straight from your phone—with Summary KPIs, Grouped Breakdowns, and all 26 transaction columns including splits.
+- **Undo Mistakes & Recover From Trash:** Deleted transactions move to Trash instead of disappearing right away. Tap **Undo** on the message bar or open the Trash icon in Ledger to restore items (with their original balance signs intact), delete entries one by one, or **Empty Trash** in one tap.
 - **Attach Multiple Receipts, View & Speak Entries:**
   - Tap the camera or gallery button (Android's zero-permission Photo Picker) to attach **up to 10 receipt photos** at once per transaction.
   - Tap `×` on any thumbnail while editing (or delete from the transaction detail view) to remove a receipt cleanly.
@@ -47,8 +47,8 @@ This guide walks you through everything you need to get started and manage your 
   - রিপোর্টে **ফিল্টার** বাটনে ট্যাপ করে ৩-ধাপের ফিল্টার (**তারিখ → হিসাব → অন্যান্য**) খুলুন।
   - সামারির যেকোনো কার্ড (*আয়*, *নিট খরচ*, *দৈনিক গড় খরচ*, *নিট প্রবাহ*, *সর্বোচ্চ খরচের দিন*) বা **গ্রুপ বিশ্লেষণ**-এর যেকোনো সারিতে ট্যাপ করলেই সংশ্লিষ্ট লেনদেনগুলো অটো-ফিল্টার হয়ে খুলে যাবে।
   - তালিকা থেকে যেকোনো লেনদেনে ট্যাপ করলে সরাসরি এডিটর ওপেন হবে।
-  - সামারি, গ্রুপ বিশ্লেষণ ও সম্পূর্ণ ২৬ কলামের লেনদেনসহ **CSV**, **Excel (`.xlsx`)** ও **PDF** এক্সপোর্ট করুন অথবা সরাসরি প্রিন্ট করুন।
-- **ভুল হলে ফিরিয়ে আনুন (Undo ও ট্র্যাশ):** মুছে ফেলা লেনদেন সাথে সাথে হারিয়ে না গিয়ে ট্র্যাশে জমা থাকে। স্ন্যাকবার থেকে **পূর্বাবস্থায় ফেরান** অথবা লেজারের ট্র্যাশ আইকন থেকে সেটি আগের সঠিক ব্যালেন্স চিহ্নসহ রিস্টোর করুন কিংবা স্থায়ীভাবে মুছে ফেলুন।
+  - সামারি, গ্রুপ বিশ্লেষণ ও সম্পূর্ণ ২৬ কলামের লেনদেনসহ বাংলা/ইংরেজি **CSV**, **Excel (`.xlsx`)** ও **PDF** এক্সপোর্ট করুন অথবা সরাসরি প্রিন্ট করুন।
+- **ভুল হলে ফিরিয়ে আনুন (Undo ও ট্র্যাশ):** মুছে ফেলা লেনদেন সাথে সাথে হারিয়ে না গিয়ে ট্র্যাশে জমা থাকে। স্ন্যাকবার থেকে **পূর্বাবস্থায় ফেরান** অথবা লেজারের ট্র্যাশ আইকন থেকে সেটি আগের সঠিক ব্যালেন্স চিহ্নসহ রিস্টোর করুন কিংবা একবারেই **সব খালি করুন (Empty Trash)** দিয়ে স্থায়ীভাবে মুছে ফেলুন।
 - **একাধিক রসিদ যুক্ত, ভিউ ও ভয়েস এন্ট্রি:**
   - ক্যামেরা বা গ্যালারি (Android Photo Picker — আলাদা কোনো স্টোরেজ পারমিশন লাগে না) থেকে একসাথে **সর্বোচ্চ ১০টি রসিদের ছবি** যুক্ত করুন।
   - এডিট করার সময় যেকোনো থাম্বনেইলের `×` বোতামে চাপ দিয়ে (অথবা বিস্তারিত ভিউ থেকে মুছে) অনায়াসে রসিদ বাদ দিন।

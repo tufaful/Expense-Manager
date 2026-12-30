@@ -60,6 +60,7 @@ data class MetricDrillDownResult(
   val totalMinor: Long,
   val openingBalanceMinor: Long = 0L,
   val hasOpeningBalance: Boolean = false,
+  val accountId: String? = null,
   val dateBuckets: List<MetricBucketRow>,
   val categoryBuckets: List<MetricBucketRow>,
   val matchingTransactions: List<TransactionEntity>,
@@ -344,7 +345,7 @@ object DashboardDrillDownCalculator {
           categoryId = key,
           colorHex = colorHex,
           iconKey = iconKey,
-          amountMinor = if (spec.metric == DashboardMetricType.EXPENSE) value else value,
+          amountMinor = value,
           transactionCount = catTxSets[key]?.size ?: 0,
           isZero = value == 0L && (catTxSets[key]?.isEmpty() ?: true),
           shareFraction = abs(value).toFloat() / absSum.toFloat(),
@@ -358,6 +359,7 @@ object DashboardDrillDownCalculator {
       totalMinor = totalMinor,
       openingBalanceMinor = openingBalance,
       hasOpeningBalance = spec.includeOpeningBalance && spec.metric == DashboardMetricType.BALANCE,
+      accountId = spec.accountId,
       dateBuckets = dateBuckets,
       categoryBuckets = categoryBuckets,
       matchingTransactions = matchingTxs,
@@ -377,7 +379,7 @@ object DashboardDrillDownCalculator {
     val catKey = bucket.categoryId ?: return emptyList()
     return result.matchingTransactions.filter { tx ->
       when (catKey) {
-        KEY_TRANSFER_FEE -> tx.transactionType == TransactionType.TRANSFER.name && tx.feeMinor > 0L
+        KEY_TRANSFER_FEE -> tx.transactionType == TransactionType.TRANSFER.name && tx.feeMinor > 0L && (result.accountId == null || tx.accountId == result.accountId)
         KEY_TRANSFER_PRINCIPAL -> tx.transactionType == TransactionType.TRANSFER.name
         else -> {
           val splits = splitsByTxId[tx.id].orEmpty()
@@ -409,7 +411,7 @@ object DashboardDrillDownCalculator {
         total += open
       } else {
         val fromDec = currencies[acc.currencyId]?.decimalPlaces ?: baseCurrency.decimalPlaces
-        val rate = latestRateLookup(acc.currencyId, baseCurrency.id) ?: "1"
+        val rate = AnalyticsCalculator.resolveRate(acc.currencyId, baseCurrency.id, baseCurrency.id, latestRateLookup) ?: "1"
         total += MoneyMath.convertMinorUnits(open, fromDec, baseCurrency.decimalPlaces, rate)
       }
     }

@@ -9,8 +9,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.*
@@ -27,6 +29,9 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,7 +58,7 @@ fun SubScreenScaffold(title: String, onBack: () -> Unit, actions: @Composable Ro
           title = { Text(title, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold)) },
           navigationIcon = {
             IconButton(onClick = onBack, modifier = Modifier.testTag("subscreen_back")) {
-              Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = MaterialTheme.colorScheme.primary)
+              Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = LocalStrings.current.back, tint = MaterialTheme.colorScheme.primary)
             }
           },
           actions = actions,
@@ -77,6 +82,7 @@ fun AccountsScreen(state: MainUiState, vm: MainViewModel, onBack: () -> Unit) {
   var editing by remember { mutableStateOf<AccountEntity?>(null) }
   var reconciling by remember { mutableStateOf<AccountEntity?>(null) }
   var historyAccount by remember { mutableStateOf<AccountEntity?>(null) }
+  var pendingArchiveAccount by remember { mutableStateOf<AccountEntity?>(null) }
 
   SubScreenScaffold(
     title = strings.accounts,
@@ -252,8 +258,44 @@ fun AccountsScreen(state: MainUiState, vm: MainViewModel, onBack: () -> Unit) {
               }
             )
 
+          val moveIdx = localActiveIds.indexOf(acc.id)
+          val a11yActions = buildList {
+            if (canReorder && moveIdx > 0) {
+              add(
+                CustomAccessibilityAction(
+                  label = if (state.isBn) "উপরে সরান" else "Move up",
+                ) {
+                  val updated = localActiveIds.toMutableList()
+                  val tmp = updated[moveIdx - 1]
+                  updated[moveIdx - 1] = updated[moveIdx]
+                  updated[moveIdx] = tmp
+                  localActiveIds = updated
+                  vm.reorderAccounts(updated)
+                  true
+                }
+              )
+            }
+            if (canReorder && moveIdx >= 0 && moveIdx < localActiveIds.lastIndex) {
+              add(
+                CustomAccessibilityAction(
+                  label = if (state.isBn) "নিচে সরান" else "Move down",
+                ) {
+                  val updated = localActiveIds.toMutableList()
+                  val tmp = updated[moveIdx + 1]
+                  updated[moveIdx + 1] = updated[moveIdx]
+                  updated[moveIdx] = tmp
+                  localActiveIds = updated
+                  vm.reorderAccounts(updated)
+                  true
+                }
+              )
+            }
+          }
+
           MiuiCard(
-            modifier = itemModifier.testTag("account_card_${acc.id}"),
+            modifier = itemModifier
+              .then(if (a11yActions.isNotEmpty()) Modifier.semantics { customActions = a11yActions } else Modifier)
+              .testTag("account_card_${acc.id}"),
             containerColor = if (isDragging) {
               MaterialTheme.colorScheme.surfaceContainerHigh
             } else {
@@ -281,13 +323,15 @@ fun AccountsScreen(state: MainUiState, vm: MainViewModel, onBack: () -> Unit) {
                 Icon(accountIcon(acc.accountType), contentDescription = null, tint = Color(acc.colorHex))
               }
               Spacer(Modifier.width(12.dp))
-              Column(modifier = Modifier.weight(1f)) {
+              Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                 Text(acc.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("$typeLabel • ${cur.code}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("$typeLabel • ${cur.code}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
               }
               Text(
                 formatMoney(bal, cur, masked = state.settings.hideBalances, useBnDigits = state.useBnDigits),
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
               )
             }
             Spacer(Modifier.height(4.dp))
@@ -332,7 +376,7 @@ fun AccountsScreen(state: MainUiState, vm: MainViewModel, onBack: () -> Unit) {
               OutlinedButton(onClick = { editing = acc; showAdd = true }, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
                 Text(strings.edit, maxLines = 1)
               }
-              IconButton(onClick = { vm.archiveOrDeleteAccount(acc.id) }, modifier = Modifier.testTag("account_archive_${acc.id}")) {
+              IconButton(onClick = { pendingArchiveAccount = acc }, modifier = Modifier.testTag("account_archive_${acc.id}")) {
                 Icon(Icons.Rounded.Archive, contentDescription = strings.archived)
               }
             }
@@ -364,14 +408,16 @@ fun AccountsScreen(state: MainUiState, vm: MainViewModel, onBack: () -> Unit) {
                   Icon(accountIcon(acc.accountType), contentDescription = null, tint = Color(acc.colorHex).copy(alpha = 0.7f))
                 }
                 Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                  Text("${acc.name} (${strings.archived})", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                  Text("$typeLabel • ${cur.code}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                  Text("${acc.name} (${strings.archived})", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                  Text("$typeLabel • ${cur.code}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Text(
                   formatMoney(bal, cur, masked = state.settings.hideBalances, useBnDigits = state.useBnDigits),
-                  style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                  style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
                 )
               }
               Spacer(Modifier.height(10.dp))
@@ -395,18 +441,38 @@ fun AccountsScreen(state: MainUiState, vm: MainViewModel, onBack: () -> Unit) {
 
   if (showAdd) {
     val existing = editing
-    var name by remember { mutableStateOf(existing?.name ?: "") }
-    var accType by remember { mutableStateOf(runCatching { AccountType.valueOf(existing?.accountType ?: "CASH") }.getOrDefault(AccountType.CASH)) }
-    var curId by remember { mutableStateOf(existing?.currencyId ?: state.baseCurrency.id) }
-    var openingText by remember { mutableStateOf(existing?.let { MoneyMath.minorToEditableString(it.openingBalanceMinor, state.currencyMap[it.currencyId]?.decimalPlaces ?: 2) } ?: "") }
+    val hasTransactions = remember(existing?.id, state.transactions, state.deletedTransactions) {
+      existing != null && (
+        state.transactions.any { it.accountId == existing.id || it.destinationAccountId == existing.id } ||
+          state.deletedTransactions.any { it.accountId == existing.id || it.destinationAccountId == existing.id }
+        )
+    }
+    var name by remember(existing?.id) { mutableStateOf(existing?.name ?: "") }
+    var nameError by remember(existing?.id) { mutableStateOf<String?>(null) }
+    var accType by remember(existing?.id) { mutableStateOf(runCatching { AccountType.valueOf(existing?.accountType ?: "CASH") }.getOrDefault(AccountType.CASH)) }
+    var curId by remember(existing?.id) { mutableStateOf(existing?.currencyId ?: state.baseCurrency.id) }
+    var openingText by remember(existing?.id) { mutableStateOf(existing?.let { MoneyMath.minorToEditableString(it.openingBalanceMinor, state.currencyMap[it.currencyId]?.decimalPlaces ?: 2) } ?: "") }
+    var isNegativeOpening by remember(existing?.id) { mutableStateOf((existing?.openingBalanceMinor ?: 0L) < 0L) }
+    var openingError by remember(existing?.id) { mutableStateOf<String?>(null) }
     val cur = state.currencyMap[curId] ?: state.baseCurrency
 
     AlertDialog(
       onDismissRequest = { showAdd = false; editing = null },
       title = { Text(if (existing != null) strings.edit else strings.add) },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(strings.accountName) }, singleLine = true)
+        Column(
+          modifier = Modifier.verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          OutlinedTextField(
+            value = name,
+            onValueChange = { name = it; nameError = null },
+            label = { Text(strings.accountName) },
+            isError = nameError != null,
+            supportingText = nameError?.let { msg -> { Text(msg) } },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+          )
           LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(AccountType.entries) { t ->
               FilterChip(selected = accType == t, onClick = { accType = t }, label = { Text(t.label(state.isBn)) })
@@ -414,74 +480,201 @@ fun AccountsScreen(state: MainUiState, vm: MainViewModel, onBack: () -> Unit) {
           }
           LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             items(state.currencies) { c ->
-              FilterChip(selected = curId == c.id, onClick = { curId = c.id }, label = { Text("${c.symbol} ${c.code}") })
+              FilterChip(
+                selected = curId == c.id,
+                enabled = !hasTransactions || curId == c.id,
+                onClick = { if (!hasTransactions) curId = c.id },
+                label = { Text("${c.symbol} ${c.code}") },
+              )
             }
           }
-          OutlinedTextField(
-            value = openingText,
-            onValueChange = { openingText = it },
-            label = { Text("${strings.openingBalance} (${cur.symbol})") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            singleLine = true,
-          )
+          if (hasTransactions) {
+            Text(
+              text = if (state.isBn) "লেনদেন থাকায় মুদ্রা পরিবর্তন করা যাবে না" else "Currency is locked because transactions exist",
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          Row(
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            FilterChip(
+              selected = isNegativeOpening,
+              onClick = { isNegativeOpening = !isNegativeOpening },
+              label = { Text(if (isNegativeOpening) "−" else "+", style = MaterialTheme.typography.titleMedium) },
+              modifier = Modifier.padding(top = 6.dp).heightIn(min = 48.dp),
+            )
+            OutlinedTextField(
+              value = openingText,
+              onValueChange = { openingText = it; openingError = null },
+              label = { Text("${strings.openingBalance} (${cur.symbol})") },
+              isError = openingError != null,
+              supportingText = openingError?.let { msg -> { Text(msg) } },
+              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+              singleLine = true,
+              modifier = Modifier.weight(1f),
+            )
+          }
         }
       },
       confirmButton = {
         TextButton(onClick = {
-          if (name.isNotBlank()) {
-            val openMinor = MoneyMath.parseToMinorUnits(openingText, cur.decimalPlaces) ?: 0L
-            val color = when (accType) {
-              AccountType.CASH -> 0xFF059669
-              AccountType.BANK -> 0xFF2563EB
-              AccountType.MFS -> 0xFFEC4899
-              AccountType.SAVINGS -> 0xFF0D9488
-              AccountType.CREDIT_CARD -> 0xFF8B5CF6
-              AccountType.CUSTOM -> 0xFF64748B
-            }
-            vm.saveAccount(
-              (existing ?: AccountEntity(name = "", accountType = accType.name, currencyId = curId)).copy(
-                name = name.trim(),
-                accountType = accType.name,
-                currencyId = curId,
-                openingBalanceMinor = openMinor,
-                colorHex = color,
-              )
-            )
-            showAdd = false
-            editing = null
+          if (name.isBlank()) {
+            nameError = if (state.isBn) "অ্যাকাউন্টের নাম লিখুন" else "Enter an account name"
+            return@TextButton
           }
+          val trimmedOpening = openingText.trim()
+          val parsedAbs = if (trimmedOpening.isEmpty()) 0L else MoneyMath.parseToMinorUnits(
+            trimmedOpening.removePrefix("-"),
+            cur.decimalPlaces,
+            cur.decimalSeparator,
+            cur.thousandSeparator,
+          )
+          if (parsedAbs == null) {
+            openingError = if (state.isBn) "সঠিক সংখ্যা লিখুন" else "Enter a valid number"
+            return@TextButton
+          }
+          val negative = isNegativeOpening || trimmedOpening.startsWith("-")
+          val openMinor = if (negative && parsedAbs > 0L) -parsedAbs else parsedAbs
+          val color = when (accType) {
+            AccountType.CASH -> 0xFF059669
+            AccountType.BANK -> 0xFF2563EB
+            AccountType.MFS -> 0xFFEC4899
+            AccountType.SAVINGS -> 0xFF0D9488
+            AccountType.CREDIT_CARD -> 0xFF8B5CF6
+            AccountType.CUSTOM -> 0xFF64748B
+          }
+          vm.saveAccount(
+            (existing ?: AccountEntity(name = "", accountType = accType.name, currencyId = curId)).copy(
+              name = name.trim(),
+              accountType = accType.name,
+              currencyId = if (hasTransactions) existing!!.currencyId else curId,
+              openingBalanceMinor = openMinor,
+              colorHex = color,
+            )
+          )
+          showAdd = false
+          editing = null
         }) { Text(strings.save) }
       },
       dismissButton = { TextButton(onClick = { showAdd = false; editing = null }) { Text(strings.cancel) } },
     )
   }
 
+  pendingArchiveAccount?.let { acc ->
+    val txCount = remember(state.transactions, acc.id) {
+      state.transactions.count { it.accountId == acc.id || it.destinationAccountId == acc.id }
+    }
+    val willArchive = txCount > 0
+    AlertDialog(
+      onDismissRequest = { pendingArchiveAccount = null },
+      title = {
+        Text(
+          if (willArchive) {
+            if (state.isBn) "অ্যাকাউন্ট আর্কাইভ করবেন?" else "Archive account?"
+          } else {
+            if (state.isBn) "অ্যাকাউন্ট মুছে ফেলবেন?" else "Delete account?"
+          }
+        )
+      },
+      text = {
+        Text(
+          if (willArchive) {
+            if (state.isBn) "\"${acc.name}\" অ্যাকাউন্টে $txCount টি লেনদেন থাকায় এটি আর্কাইভ করা হবে। পরে পুনরুদ্ধার করা যাবে।"
+            else "\"${acc.name}\" has $txCount transaction(s), so it will be archived. You can restore it anytime."
+          } else {
+            if (state.isBn) "\"${acc.name}\" খালি অ্যাকাউন্টটি স্থায়ীভাবে মুছে ফেলা হবে।"
+            else "Empty account \"${acc.name}\" will be permanently deleted."
+          }
+        )
+      },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            vm.archiveOrDeleteAccount(acc.id)
+            pendingArchiveAccount = null
+          },
+          colors = ButtonDefaults.textButtonColors(
+            contentColor = if (willArchive) MaterialTheme.colorScheme.primary else FinanceTheme.colors.expense,
+          ),
+        ) {
+          Text(
+            if (willArchive) {
+              if (state.isBn) "আর্কাইভ" else "Archive"
+            } else {
+              strings.delete
+            }
+          )
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { pendingArchiveAccount = null }) { Text(strings.cancel) }
+      },
+    )
+  }
+
   reconciling?.let { acc ->
     val cur = state.currencyMap[acc.currencyId] ?: state.baseCurrency
+    val currentBal = state.accountBalances[acc.id] ?: acc.openingBalanceMinor
     var actualText by remember { mutableStateOf("") }
+    var isNegativeTarget by remember { mutableStateOf(currentBal < 0L) }
+    var amountError by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf("") }
     AlertDialog(
       onDismissRequest = { reconciling = null },
       title = { Text("${strings.reconcileBalance}: ${acc.name}") },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(
+          modifier = Modifier.verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          val curLabel = if (state.isBn) "বর্তমান লেজার ব্যালেন্স" else "Current ledger balance"
           Text(
-            "Current ledger balance: ${formatMoney(state.accountBalances[acc.id] ?: acc.openingBalanceMinor, cur, useBnDigits = state.useBnDigits)}",
+            "$curLabel: ${formatMoney(currentBal, cur, masked = state.settings.hideBalances, useBnDigits = state.useBnDigits)}",
             style = MaterialTheme.typography.bodyMedium,
           )
-          OutlinedTextField(
-            value = actualText,
-            onValueChange = { actualText = it },
-            label = { Text("${strings.actualBalance} (${cur.symbol})") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            singleLine = true,
-          )
-          OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text(strings.notes) }, singleLine = true)
+          Row(
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            FilterChip(
+              selected = isNegativeTarget,
+              onClick = { isNegativeTarget = !isNegativeTarget },
+              label = { Text(if (isNegativeTarget) "−" else "+", style = MaterialTheme.typography.titleMedium) },
+              modifier = Modifier.padding(top = 6.dp).heightIn(min = 48.dp),
+            )
+            OutlinedTextField(
+              value = actualText,
+              onValueChange = { actualText = it; amountError = null },
+              label = { Text("${strings.actualBalance} (${cur.symbol})") },
+              isError = amountError != null,
+              supportingText = amountError?.let { msg -> { Text(msg) } },
+              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+              singleLine = true,
+              modifier = Modifier.weight(1f),
+            )
+          }
+          OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text(strings.notes) }, singleLine = true, modifier = Modifier.fillMaxWidth())
         }
       },
       confirmButton = {
         TextButton(onClick = {
-          val target = MoneyMath.parseToMinorUnits(actualText, cur.decimalPlaces) ?: return@TextButton
+          val trimmed = actualText.trim()
+          val parsedAbs = MoneyMath.parseToMinorUnits(
+            trimmed.removePrefix("-"),
+            cur.decimalPlaces,
+            cur.decimalSeparator,
+            cur.thousandSeparator,
+          )
+          if (parsedAbs == null) {
+            amountError = if (state.isBn) "সঠিক ব্যালেন্স লিখুন" else "Enter a valid balance"
+            return@TextButton
+          }
+          val negative = isNegativeTarget || trimmed.startsWith("-")
+          val target = if (negative && parsedAbs > 0L) -parsedAbs else parsedAbs
           vm.reconcileAccount(acc.id, target, note)
           reconciling = null
         }) { Text(strings.confirm) }
@@ -491,20 +684,42 @@ fun AccountsScreen(state: MainUiState, vm: MainViewModel, onBack: () -> Unit) {
   }
 
   historyAccount?.let { acc ->
-    val accTxs = state.transactions.filter { it.accountId == acc.id || it.destinationAccountId == acc.id }.take(20)
+    val accTxs = remember(state.transactions, acc.id) {
+      state.transactions.filter { it.accountId == acc.id || it.destinationAccountId == acc.id }.take(30)
+    }
     val cur = state.currencyMap[acc.currencyId] ?: state.baseCurrency
     AlertDialog(
       onDismissRequest = { historyAccount = null },
-      title = { Text("${acc.name} History") },
+      title = {
+        Text(if (state.isBn) "${acc.name} ইতিহাস" else "${acc.name} History")
+      },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-          if (accTxs.isEmpty()) {
-            Text(strings.noTransactionsYet, style = MaterialTheme.typography.bodyMedium)
-          } else {
-            accTxs.forEach { t ->
-              Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(t.description.ifBlank { t.transactionType }, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                Text(formatMoney(t.amountMinor, cur, useBnDigits = state.useBnDigits), style = MaterialTheme.typography.labelSmall)
+        if (accTxs.isEmpty()) {
+          Text(strings.noTransactionsYet, style = MaterialTheme.typography.bodyMedium)
+        } else {
+          LazyColumn(
+            modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            items(accTxs, key = { it.id }) { t ->
+              val txCur = state.currencyMap[t.currencyId] ?: cur
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Text(
+                  t.description.ifBlank { t.transactionType },
+                  style = MaterialTheme.typography.bodySmall,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.weight(1f),
+                )
+                Text(
+                  formatMoney(t.amountMinor, txCur, masked = state.settings.hideBalances, useBnDigits = state.useBnDigits),
+                  style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                  maxLines = 1,
+                )
               }
             }
           }
@@ -521,6 +736,7 @@ fun CategoriesScreen(state: MainUiState, vm: MainViewModel, onBack: () -> Unit, 
   var selectedType by remember(initialType) { mutableStateOf(initialType) }
   var showDialog by remember { mutableStateOf(false) }
   var parentForNewSub by remember { mutableStateOf<CategoryEntity?>(null) }
+  var pendingArchiveCategory by remember { mutableStateOf<CategoryEntity?>(null) }
   val parents = remember(state.categories, selectedType) {
     state.categories.filter { it.parentId == null && it.type == selectedType }.sortedBy { it.sortOrder }
   }
@@ -565,13 +781,21 @@ fun CategoriesScreen(state: MainUiState, vm: MainViewModel, onBack: () -> Unit, 
               Text(
                 (if (state.isBn) parent.nameBn else parent.name) + if (!parent.isActive) " (${strings.archived})" else "",
                 style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
               )
               Text("${subs.size} ${strings.subcategories}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             IconButton(onClick = { parentForNewSub = parent; showDialog = true }) {
-              Icon(Icons.Rounded.AddCircleOutline, contentDescription = "Add subcategory")
+              Icon(
+                Icons.Rounded.AddCircleOutline,
+                contentDescription = if (state.isBn) "সাব-ক্যাটাগরি যোগ করুন" else "Add subcategory",
+              )
             }
-            IconButton(onClick = { vm.archiveCategory(parent.id, !parent.isActive) }) {
+            IconButton(onClick = {
+              if (parent.isActive) pendingArchiveCategory = parent
+              else vm.archiveCategory(parent.id, true)
+            }) {
               Icon(if (parent.isActive) Icons.Rounded.Archive else Icons.Rounded.Unarchive, contentDescription = strings.archived, modifier = Modifier.size(18.dp))
             }
           }
@@ -584,11 +808,17 @@ fun CategoriesScreen(state: MainUiState, vm: MainViewModel, onBack: () -> Unit, 
                     "└ " + (if (state.isBn) sub.nameBn else sub.name) + if (!sub.isActive) " (${strings.archived})" else "",
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (sub.isActive) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                   )
-                  IconButton(onClick = { vm.archiveCategory(sub.id, !sub.isActive) }) {
+                  IconButton(onClick = {
+                    if (sub.isActive) pendingArchiveCategory = sub
+                    else vm.archiveCategory(sub.id, true)
+                  }) {
                     Icon(
                       if (sub.isActive) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                      contentDescription = "Toggle active",
+                      contentDescription = if (state.isBn) "সক্রিয়/নিষ্ক্রিয় টগল" else "Toggle active",
                       modifier = Modifier.size(16.dp),
                     )
                   }
@@ -601,9 +831,37 @@ fun CategoriesScreen(state: MainUiState, vm: MainViewModel, onBack: () -> Unit, 
     }
   }
 
+  pendingArchiveCategory?.let { cat ->
+    val displayName = if (state.isBn) cat.nameBn else cat.name
+    AlertDialog(
+      onDismissRequest = { pendingArchiveCategory = null },
+      title = {
+        Text(if (state.isBn) "ক্যাটাগরি আর্কাইভ করবেন?" else "Archive category?")
+      },
+      text = {
+        Text(
+          if (state.isBn) "\"$displayName\" লুকিয়ে রাখা হবে (পুরোনো লেনদেন অক্ষুণ্ণ থাকবে)। পরে পুনরুদ্ধার করা যাবে।"
+          else "\"$displayName\" will be hidden from pickers (existing transactions remain intact). You can restore it anytime."
+        )
+      },
+      confirmButton = {
+        TextButton(onClick = {
+          vm.archiveCategory(cat.id, false)
+          pendingArchiveCategory = null
+        }) {
+          Text(if (state.isBn) "আর্কাইভ" else "Archive")
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { pendingArchiveCategory = null }) { Text(strings.cancel) }
+      },
+    )
+  }
+
   if (showDialog) {
     var nameEn by remember { mutableStateOf("") }
     var nameBn by remember { mutableStateOf("") }
+    var nameError by remember { mutableStateOf<String?>(null) }
     val p = parentForNewSub
     AlertDialog(
       onDismissRequest = { showDialog = false; parentForNewSub = null },
@@ -614,27 +872,49 @@ fun CategoriesScreen(state: MainUiState, vm: MainViewModel, onBack: () -> Unit, 
         )
       },
       text = {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-          OutlinedTextField(value = nameEn, onValueChange = { nameEn = it }, label = { Text("Name (English)") }, singleLine = true)
-          OutlinedTextField(value = nameBn, onValueChange = { nameBn = it }, label = { Text("নাম (বাংলা)") }, singleLine = true)
+        Column(
+          modifier = Modifier.verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          OutlinedTextField(
+            value = nameEn,
+            onValueChange = { nameEn = it; nameError = null },
+            label = { Text(if (state.isBn) "নাম (ইংরেজি)" else "Name (English)") },
+            isError = nameError != null,
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+          )
+          OutlinedTextField(
+            value = nameBn,
+            onValueChange = { nameBn = it; nameError = null },
+            label = { Text(if (state.isBn) "নাম (বাংলা)" else "Name (Bengali)") },
+            isError = nameError != null,
+            supportingText = nameError?.let { msg -> { Text(msg) } },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+          )
         }
       },
       confirmButton = {
         TextButton(onClick = {
-          if (nameEn.isNotBlank()) {
-            vm.saveCategory(
-              CategoryEntity(
-                parentId = p?.id,
-                name = nameEn.trim(),
-                nameBn = nameBn.trim().ifBlank { nameEn.trim() },
-                type = p?.type ?: selectedType,
-                iconKey = p?.iconKey ?: if (selectedType == "INCOME") "payments" else "category",
-                colorHex = p?.colorHex ?: if (selectedType == "INCOME") 0xFF10B981 else 0xFF2563EB,
-              )
-            )
-            showDialog = false
-            parentForNewSub = null
+          val cleanEn = nameEn.trim()
+          val cleanBn = nameBn.trim()
+          if (cleanEn.isEmpty() && cleanBn.isEmpty()) {
+            nameError = if (state.isBn) "অন্তত একটি নাম লিখুন" else "Enter at least one name"
+            return@TextButton
           }
+          vm.saveCategory(
+            CategoryEntity(
+              parentId = p?.id,
+              name = cleanEn.ifBlank { cleanBn },
+              nameBn = cleanBn.ifBlank { cleanEn },
+              type = p?.type ?: selectedType,
+              iconKey = p?.iconKey ?: if (selectedType == "INCOME") "payments" else "category",
+              colorHex = p?.colorHex ?: if (selectedType == "INCOME") 0xFF10B981 else 0xFF2563EB,
+            )
+          )
+          showDialog = false
+          parentForNewSub = null
         }) { Text(strings.save) }
       },
       dismissButton = { TextButton(onClick = { showDialog = false; parentForNewSub = null }) { Text(strings.cancel) } },
